@@ -184,6 +184,17 @@
             <div id="versions"></div>
           </details>
         </section>
+        <section id="profiles" class="panel identity" hidden>
+          <h2>Which packages made the profile?</h2>
+          <p>
+            Fish builds completions per package. NixOS uses
+            <code>_fish-completions</code> for system packages and extra
+            completion inputs. Home Manager uses
+            <code>-fish-completions</code> for home packages. Modules can add
+            packages to either list.
+          </p>
+          <div id="profile-lists"></div>
+        </section>
         <div class="workspace">
           <div class="panel review">
             <h2>What gave it away?</h2>

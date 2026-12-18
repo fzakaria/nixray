@@ -82,3 +82,62 @@ test("abstain on conflicting fingerprints", () => {
   assert.deepEqual(report.conflicts, ["i18n.defaultLocale"]);
   assert.doesNotMatch(render(report), /defaultLocale/);
 });
+
+test("distinguish manual services from scheduled jobs", () => {
+  // NixOS generates these three services even when the timers are disabled.
+  const jobs = ["docker-prune", "nix-gc", "nix-optimise"];
+  for (const job of jobs) {
+    assert.equal(analyze(path("unit-" + job + ".service")).items.length, 0);
+    assert.equal(analyze(path("unit-" + job + ".timer")).items.length, 1);
+  }
+});
+
+test("keep every field from one file and omit only conflicting fields", () => {
+  // Two recipes agree on a list and disagree on a boolean.
+  const hashes = [digest, "b".repeat(32)];
+  const records = hashes.map((hash, index) => ({
+    hash,
+    settings: { "nix.gc.dates": ["weekly"], "nix.gc.persistent": index === 0 },
+    proof: "OnCalendar=weekly",
+  }));
+  const report = analyze(hashes.join("\n"), records);
+  assert.deepEqual(report.conflicts, ["nix.gc.persistent"]);
+  assert.match(render(report), /nix.gc.dates = \[ "weekly" \];/);
+  assert.equal(report.items[0].proof, "OnCalendar=weekly");
+});
+
+test("separate system and home completion inputs", () => {
+  // Exclude aggregate paths, bare dependencies and unrelated names from both lists.
+  const names = [
+    "system_fish-completions",
+    "unit-home-manager-alice.service",
+    "alice-fish-completions",
+    "git-2.54.0_fish-completions",
+    "git-2.56.0-fish-completions",
+    "curl-8.0",
+    "hm_gitconfig",
+  ];
+  const report = analyze(names.map(path).join("\n"));
+  assert.deepEqual(
+    report.profiles.system.map((x) => x.name),
+    ["git-2.54.0"],
+  );
+  assert.deepEqual(
+    report.profiles.home.map((x) => x.name),
+    ["git-2.56.0"],
+  );
+  assert.match(render(report), /programs.fish.generateCompletions = true;/);
+  assert.doesNotMatch(render(report), /curl|alice/);
+  assert.deepEqual(analyze(path("random-fish-completions")).profiles.home, []);
+});
+
+test("report package matches without trusting input as Nix syntax", () => {
+  // Only the local index supplies package attributes, even with a misleading suffix.
+  const entries = [
+    { hash: digest, profile: "home", name: "ripgrep-15.1.0", attr: "ripgrep" },
+  ];
+  const report = analyze(path("malicious-name"), entries);
+  assert.equal(report.profiles.home[0].kind, "hash");
+  assert.match(render(report), /# home.packages = with pkgs; \[ ripgrep \];/);
+  assert.doesNotMatch(render(report), /malicious/);
+});

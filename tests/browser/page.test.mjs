@@ -139,3 +139,42 @@ test("inspect the exact paths and bare hashes used by each pass", async () => {
   assert.equal(await preview("reset"), "");
   page.close();
 });
+
+test("recover generated files from known reference digests", async () => {
+  // Use only hashes for a timer, cleanup script, socket, font, keyboard and release.
+  const page = await browser.open("/", 1280, 850);
+  const input = [
+    "ai36hynfiqjcj9bazcqrv78vhifmad52",
+    "rld96fbvx2ixc1lb3481c37n0m8b028x",
+    "970z2qwl7kwx10cnb603z1xwxr41ir9f",
+    "a6wjixv995sjy2smxwxfvlqynw7qsx61",
+    "d7f0gk69l3ncm4xawvafr2b4jkd3nq7r",
+    "flx5hlp15acjpkwnfz0xlc2g5y0jac1p",
+    "7a1qazqnjxksfsambziwvyjpycngmyw6",
+    "8j8xx4gd52mjxwgqmir2nlzn0bkniwzz",
+    "rbw3qbv7njzznrbzb0a029307gs3p4v7",
+  ].join("\n");
+  const code = await page.evaluate(
+    `document.querySelector("#paste-tab").click();document.querySelector("textarea").value=${JSON.stringify(input)};document.querySelector("#analyze").click();document.querySelector("#code").textContent`,
+  );
+  for (const line of [
+    'nix.gc.dates = [ "weekly" ]',
+    'nix.gc.options = "--delete-older-than 3d"',
+    "services.openssh.ports = [ 22 ]",
+    'console.keyMap = "us"',
+    "ter-u28n.psf.gz",
+    'services.xserver.xkb.model = "pc104"',
+    'nixpkgs.hostPlatform = "x86_64-linux"',
+    "github:NixOS/nixpkgs/f68407657ad294471eb4b2e65d193df26edf729f",
+    "26.05.20261116.f684076",
+    "# environment.systemPackages = with pkgs; [ ripgrep ];",
+    "# home.packages = with pkgs; [ ripgrep ];",
+  ]) {
+    assert.ok(code.includes(line), line + " missing in " + code);
+  }
+  assert.match(
+    await page.evaluate('document.querySelector("#profiles").textContent'),
+    /ripgrep-15.1.0/,
+  );
+  page.close();
+});

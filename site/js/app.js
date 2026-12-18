@@ -1,4 +1,4 @@
-import { analyze, render, MAX_BYTES } from "./infer.js";
+import { analyze, assignment, render, MAX_BYTES } from "./infer.js";
 import { components, entries, revision } from "./catalog.js";
 
 import { hosts, sources } from "./lookup.js";
@@ -14,6 +14,7 @@ const kinds = {
   name: "System",
   hash: "Hash",
   unit: "Unit",
+  file: "File",
 };
 // Illustrative paths with real digests for the small files and reference packages.
 const example = [
@@ -27,7 +28,12 @@ const example = [
   "initrd-linux-6.18.67",
   "unit-home-manager-alice.service",
   "security-wrapper-su-x86_64-unknown-linux-musl",
-  "git-2.53.0",
+  "unit-nix-gc.timer",
+  "system_fish-completions",
+  "alice-fish-completions",
+  "git-2.54.0_fish-completions",
+  "ripgrep-15.1.0-fish-completions",
+  "git-2.54.0",
   "neovim-0.11.5",
   "hello-2.12.3",
 ]
@@ -41,6 +47,20 @@ const example = [
     }
     if (name === "etc-hostname") {
       hash = Object.keys(hosts).find((key) => hosts[key] === "yje");
+    }
+    if (name === "unit-nix-gc.timer") {
+      hash = entries.find(
+        (x) => x.settings?.["nix.gc.dates"]?.[0] === "weekly",
+      ).hash;
+    }
+    const completion = entries.find(
+      (x) =>
+        x.profile &&
+        name ===
+          x.name + (x.profile === "system" ? "_" : "-") + "fish-completions",
+    );
+    if (completion) {
+      hash = completion.hash;
     }
     if (name === "source") {
       hash = Object.keys(sources).find((key) => sources[key] === revision);
@@ -119,7 +139,8 @@ function showModule(report) {
   }
   const count = report.items.length;
   byId("total").textContent = count + (count === 1 ? " setting" : " settings");
-  byId("download").disabled = byId("copy-code").disabled = !count;
+  byId("download").disabled = byId("copy-code").disabled =
+    !count && !report.profiles.home.some((pkg) => pkg.attr) && !report.release;
 }
 
 function traceStep(label, code, explanation) {
@@ -174,7 +195,9 @@ function explain(item) {
       ? evidence.replace("/nix/store/", "").split("-")[0]
       : kind === "name"
         ? value
-        : evidence.split("-unit-")[1];
+        : kind === "file"
+          ? evidence.slice(evidence.indexOf("-") + 1)
+          : evidence.split("-unit-")[1];
   const offset =
     kind === "name"
       ? evidence.indexOf("nixos-system-") + "nixos-system-".length
@@ -197,6 +220,17 @@ function explain(item) {
         "System name",
         null,
         "NixOS usually puts the hostname between nixos-system- and the release. A custom system name can change that.",
+      ),
+    );
+  } else if (kind === "file") {
+    steps.append(
+      traceStep(
+        "Generated file",
+        null,
+        item.proof ??
+          "NixOS normally generates this file when " +
+            key +
+            " is enabled. A custom module could produce the same name.",
       ),
     );
   } else if (kind === "unit") {
@@ -224,6 +258,14 @@ function explain(item) {
         "The complete hash matches the hostname file, including its trailing newline.",
       ),
     );
+  } else if (item.proof) {
+    steps.append(
+      traceStep(
+        "Matching output",
+        snippet(item.proof),
+        "The reference derivation produced the same 32-character digest. Defaults can yield the same result as explicit options.",
+      ),
+    );
   } else if (typeof value === "string") {
     const [name, text] =
       key === "i18n.defaultLocale"
@@ -246,12 +288,7 @@ function explain(item) {
       ),
     );
   }
-  steps.append(
-    traceStep(
-      "Inferred setting",
-      snippet(`${key} = ${JSON.stringify(value)};`),
-    ),
-  );
+  steps.append(traceStep("Inferred setting", snippet(assignment(item))));
   return steps;
 }
 
@@ -306,6 +343,42 @@ function showFingerprint(facts) {
   byId("versions").replaceChildren(...rest.map(factRow));
 }
 
+function showProfiles(profiles) {
+  // Keep large closures as two text blocks. Each row pairs an input with its evidence.
+  const panel = byId("profiles");
+  const lists = byId("profile-lists");
+  lists.replaceChildren();
+  for (const [group, title] of [
+    ["system", "NixOS"],
+    ["home", "Home Manager"],
+  ]) {
+    const packages = profiles[group];
+    if (!packages.length) {
+      continue;
+    }
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    const matched = packages.filter((p) => p.kind === "hash").length;
+    summary.textContent =
+      title + " · " + packages.length + " inputs (" + matched + " by hash)";
+    const lines = document.createElement("pre");
+    lines.tabIndex = 0;
+    lines.textContent = packages
+      .map(
+        (pkg) =>
+          pkg.name +
+          "  " +
+          (pkg.kind === "hash" ? "[hash]" : "[name]") +
+          "\n" +
+          pkg.evidence,
+      )
+      .join("\n\n");
+    details.append(summary, lines);
+    lists.append(details);
+  }
+  panel.hidden = !lists.childElementCount;
+}
+
 function decode(input) {
   const report = analyze(input, entries, hosts);
   report.input = [...report.observations.keys()].join("\n");
@@ -351,6 +424,7 @@ function showResult(report, source) {
     source === "Hashes only" ? "32-character hashes" : "store paths";
   byId("input-label").textContent = "Decoder input · " + label;
   showFingerprint(report.facts);
+  showProfiles(report.profiles);
   byId("machine").textContent = report.host || "System closure";
   byId("stats").textContent = [
     source,
@@ -409,6 +483,7 @@ byId("reset").onclick = () => {
   byId("strip").onclick = null;
   for (const id of [
     "decoder-input",
+    "profile-lists",
     "facts",
     "versions",
     "more",

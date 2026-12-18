@@ -816,3 +816,22 @@ pre {
   white-space: pre;
   max-height: 6.7rem;
 }
+#profile-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 1rem;
+}
+#profile-lists summary {
+  color: var(--blue);
+  font-weight: 600;
+}
+#profile-lists pre {
+  max-height: 17rem;
+  font-size: 0.81rem;
+  background: var(--tint);
+  margin-top: 0.65rem;
+  border-radius: 8px;
+}
+.trace code {
+  white-space: pre-wrap;
+}

@@ -69,13 +69,22 @@ export function fingerprint(report, sources, components = []) {
   // Keep a label-derived commit separate from other nixpkgs sources in the closure.
   const short = report.release?.match(SHA)?.[1];
   const date = report.release?.match(BUILD);
-  const root = report.rootPath;
+  const root = report.rootPath ?? report.build?.evidence;
+  if (report.build) {
+    add(
+      "NixOS build",
+      report.build.release,
+      report.build.evidence,
+      "The digest matches the generated /etc/os-release file, including its BUILD_ID.",
+      "hash",
+    );
+  }
   if (date) {
     add(
       "Version date",
       date.slice(2).join("-"),
       root,
-      "The date is encoded in the NixOS version label. It may predate the local build.",
+      "The date is encoded in the NixOS version. It may predate the local build.",
     );
   }
   const trees = [];
@@ -145,7 +154,7 @@ export function fingerprint(report, sources, components = []) {
     const reason =
       "The source digest matches a nixpkgs tree in the local index. " +
       (matches
-        ? "Its commit also matches the system label."
+        ? "Its commit also matches the NixOS version."
         : "The system could use another revision.");
     add(
       matches ? "nixpkgs revision" : "nixpkgs source",
