@@ -60,7 +60,7 @@ const services = new Map(
   }),
 );
 
-export function analyze(text, entries = []) {
+export function analyze(text, entries = [], hosts = {}) {
   if (new TextEncoder().encode(text).length > MAX_BYTES) {
     throw new Error("File too large. Choose a closure smaller than 8 MiB.");
   }
@@ -130,6 +130,9 @@ export function analyze(text, entries = []) {
     if (host && name === root) {
       record(HOSTNAME, host, "name", line);
     }
+    if (hosts[hash]) {
+      record(HOSTNAME, hosts[hash], "hash", line);
+    }
     const hit = catalog.get(hash);
     if (hit) {
       record(hit.key, hit.value, "hash", line);
@@ -149,7 +152,9 @@ export function analyze(text, entries = []) {
     a.key.localeCompare(b.key),
   );
   return {
-    host,
+    host: findings.get(HOSTNAME)?.value,
+    rootPath: [...roots][0],
+    observations: paths,
     release,
     items,
     paths: paths.size,
