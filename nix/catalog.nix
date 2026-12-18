@@ -88,6 +88,33 @@ let
         ++ map (key: lib.setAttrByPath (lib.splitString "." key) true) (builtins.attrNames units);
       };
       inherit (os.pkgs) writeText;
+
+      # Preserve package versions separately from inferred NixOS options.
+      components = with os.pkgs; {
+        Nix = nix;
+        inherit
+          systemd
+          glibc
+          sudo
+          curl
+          ;
+        OpenSSH = openssh;
+        OpenSSL = openssl;
+        Bash = bash;
+        Git = git;
+        Tailscale = tailscale;
+        PipeWire = pipewire;
+        NetworkManager = networkmanager;
+        Docker = docker;
+        GnuPG = gnupg;
+        BlueZ = bluez;
+        Neovim = neovim;
+      };
+      component = label: pkg: {
+        inherit label system;
+        value = pkg.version;
+        hash = (entry label pkg.version pkg).hash;
+      };
       service = key: name: entry key true os.config.systemd.units.${name}.unit;
       locale =
         lang:
@@ -97,6 +124,9 @@ let
         entry "i18n.defaultLocale" value (writeText "locale.conf" "LANG=${value}\n\n");
       keymap = name: entry "console.keyMap" name (writeText "vconsole.conf" "KEYMAP=${name}\n\n");
     in
-    lib.mapAttrsToList service units ++ map locale locales ++ map keymap keymaps;
+    {
+      entries = lib.mapAttrsToList service units ++ map locale locales ++ map keymap keymaps;
+      components = lib.mapAttrsToList component components;
+    };
 in
-lib.concatMap platform platforms
+map platform platforms

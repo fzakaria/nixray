@@ -1,14 +1,44 @@
 { pkgs, nixpkgs }:
 let
   catalog = import ./catalog.nix { inherit nixpkgs; };
+  source = builtins.unsafeDiscardStringContext (builtins.substring 0 32 (baseNameOf nixpkgs.outPath));
+  revisions = builtins.fromJSON (builtins.readFile ./revisions.json) // {
+    ${source} = nixpkgs.rev;
+  };
   data = pkgs.writeText "catalog.js" ''
     export const revision = "${nixpkgs.rev}";
-    export const entries = ${builtins.toJSON catalog};
+    export const entries = ${builtins.toJSON (pkgs.lib.concatMap (p: p.entries) catalog)};
+    export const components = ${builtins.toJSON (pkgs.lib.concatMap (p: p.components) catalog)};
   '';
+
+  # Compute the two dictionaries independently so each evaluator stays small.
+  hosts =
+    system:
+    pkgs.runCommand "nixray-hosts-${system}.json"
+      {
+        nativeBuildInputs = [
+          pkgs.nix
+          pkgs.python3
+        ];
+      }
+      ''
+        export HOME=$TMPDIR
+        python3 ${../tools/hosts.py} ${nixpkgs.outPath} ${system} > "$out"
+      '';
+  sources = pkgs.writeText "sources.json" (builtins.toJSON revisions);
 in
 pkgs.runCommand "nixray-site" { } ''
   mkdir -p "$out"
   cp -r ${../site}/. "$out/"
   chmod u+w "$out/js"
   cp ${data} "$out/js/catalog.js"
+  {
+    printf 'export const sources = '
+    cat ${sources}
+    printf ';\nexport const hosts = Object.assign({},'
+    cat ${hosts "x86_64-linux"}
+    printf ','
+    cat ${hosts "aarch64-linux"}
+    printf ');\n'
+  } > "$out/js/lookup.js"
 ''
