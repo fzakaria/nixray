@@ -22,14 +22,10 @@ test("read a closure", () => {
   assert.doesNotMatch(module, /pkgs.git|stateVersion/);
 });
 
-test("review packages", () => {
-  // A package could be transitive. Only include a selected, allowlisted attribute.
-  const report = analyze(fixture);
-  for (const item of report.items) {
-    item.selected = item.key === "git";
-  }
-  assert.match(render(report), /pkgs.git/);
-  assert.doesNotMatch(render(report), /hostName|openssh/);
+test("leave unexplained packages out", () => {
+  // A dependency alone cannot distinguish an explicit package choice.
+  assert.deepEqual(analyze(git).items, []);
+  assert.doesNotMatch(render(analyze(fixture)), /systemPackages/);
 });
 
 test("avoid unsafe input", () => {

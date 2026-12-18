@@ -89,8 +89,8 @@
           <div>
             <h1>Reconstruct your<br /><span>NixOS config.</span></h1>
             <p>
-              Turn your system's store paths into a draft
-              <code>configuration.nix</code> you can review and download.
+              Reverse-engineer your NixOS settings from the store paths left
+              behind by a build.
             </p>
           </div>
           <img src="img/scan.svg" alt="" width="500" height="296" />
@@ -159,20 +159,9 @@
         <p id="notice"></p>
         <div class="workspace">
           <div class="panel review">
-            <h2>Review matches</h2>
-            <p>
-              Expand a match to see its source. Uncheck any setting to leave it
-              out.
-            </p>
+            <h2>What gave it away?</h2>
+            <p id="breakdown"></p>
             <div id="settings"></div>
-            <details id="candidates">
-              <summary>Package candidates <span id="count"></span></summary>
-              <p>
-                Some are dependencies. Check only the packages you want to
-                install explicitly.
-              </p>
-              <div id="packages"></div>
-            </details>
           </div>
           <div class="preview">
             <div class="editor">
@@ -186,7 +175,7 @@
               <pre><code id="code"></code></pre>
             </div>
             <div class="actions">
-              <span id="selected" aria-live="polite"></span
+              <span id="total" aria-live="polite"></span
               ><button id="download" class="primary">
                 <svg><use href="#down" /></svg>Download .nix
               </button>

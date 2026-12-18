@@ -60,20 +60,6 @@ const services = new Map(
   }),
 );
 
-// Versioned package names indicate presence, never installation intent.
-const packages = new Set(
-  `
-alacritty bat btop chromium cmake curl direnv eza fd ffmpeg firefox fish
-fzf gcc gh ghostty git git-lfs gnumake go helix hello htop hyperfine
-imagemagick inkscape jq kitty lazygit libreoffice mpv neovim nix-direnv
-nix-index nix-output-monitor nix-tree nixfmt nodejs obs-studio pandoc
-postgresql ripgrep rsync rustup shellcheck starship tmux tree unzip uv
-vim vlc vscode wget wezterm xclip yazi zip zoxide zsh
-`
-    .trim()
-    .split(/\s+/),
-);
-
 export function analyze(text, entries = []) {
   if (new TextEncoder().encode(text).length > MAX_BYTES) {
     throw new Error("File too large. Choose a closure smaller than 8 MiB.");
@@ -137,7 +123,6 @@ export function analyze(text, entries = []) {
         value,
         kind,
         evidence,
-        selected: kind !== "package",
       });
     }
   }
@@ -155,11 +140,6 @@ export function analyze(text, entries = []) {
     if (services.has(unit)) {
       record(services.get(unit), true, "unit", line);
       continue;
-    }
-
-    const pkg = /^(.+?)-[0-9][A-Za-z0-9.+_-]*$/.exec(name)?.[1];
-    if (packages.has(pkg)) {
-      record(pkg, null, "package", line);
     }
   }
   for (const key of conflicts) {
@@ -181,26 +161,13 @@ export function analyze(text, entries = []) {
 
 export function render(report) {
   // Use literal booleans and strings. The release does not determine stateVersion.
-  const selected = report.items.filter((item) => item.selected);
-  const attrs = selected.filter((item) => item.kind !== "package");
-  const pkgs = selected.filter((item) => item.kind === "package");
   const lines = [
     "# Inferred by nixray. Review before importing, especially network services.",
-    pkgs.length ? "{ pkgs, ... }:" : "{ ... }:",
+    "{ ... }:",
     "{",
   ];
-  for (const { key, value } of attrs) {
+  for (const { key, value } of report.items) {
     lines.push(`  ${key} = ${JSON.stringify(value)};`);
-  }
-  if (pkgs.length) {
-    if (attrs.length) {
-      lines.push("");
-    }
-    lines.push("  environment.systemPackages = [");
-    for (const { key } of pkgs) {
-      lines.push(`    pkgs.${key}`);
-    }
-    lines.push("  ];");
   }
   return [...lines, "}", ""].join("\n");
 }

@@ -11,7 +11,6 @@ const kinds = {
   name: "System",
   hash: "Hash",
   unit: "Unit",
-  package: "Package",
 };
 const example = [
   "nixos-system-orbit-26.05.20261116.f684076",
@@ -91,7 +90,7 @@ byId("download").onclick = () => {
 };
 
 function showModule(report) {
-  // Render from the current checkboxes. Text nodes keep evidence out of HTML.
+  // Use text nodes to keep the input out of HTML.
   const code = byId("code");
   code.replaceChildren();
   for (const token of render(report).split(/(#[^\n]*|"[^"]*"|\btrue\b)/g)) {
@@ -105,34 +104,114 @@ function showModule(report) {
     span.textContent = token;
     code.append(span);
   }
-  const count = report.items.filter((item) => item.selected).length;
-  byId("selected").textContent = count + " selected";
+  const count = report.items.length;
+  byId("total").textContent = count + (count === 1 ? " setting" : " settings");
   byId("download").disabled = byId("copy-code").disabled = !count;
 }
 
-function row(item, report) {
-  const line = document.createElement("div");
-  line.className = "row";
-  const toggle = document.createElement("input");
-  toggle.type = "checkbox";
-  toggle.checked = item.selected;
-  toggle.setAttribute("aria-label", "Include " + item.key);
-  toggle.onchange = () => {
-    item.selected = toggle.checked;
-    showModule(report);
-  };
+function traceStep(label, code, explanation) {
+  const step = document.createElement("li");
+  const title = document.createElement("strong");
+  title.textContent = label;
+  step.append(title);
+  if (code) {
+    step.append(code);
+  }
+  if (explanation) {
+    step.append(document.createTextNode(explanation));
+  }
+  return step;
+}
+
+function snippet(text) {
+  const code = document.createElement("code");
+  code.textContent = text;
+  return code;
+}
+
+function explain(item) {
+  // Highlight the exact part of the input used by the decoder.
+  const { key, value, kind, evidence } = item;
+  const steps = document.createElement("ol");
+  steps.className = "trace";
+  const path = snippet("");
+  const fragment =
+    kind === "hash"
+      ? evidence.replace("/nix/store/", "").split("-")[0]
+      : kind === "name"
+        ? value
+        : evidence.split("-unit-")[1];
+  const offset =
+    kind === "name"
+      ? evidence.indexOf("nixos-system-") + "nixos-system-".length
+      : evidence.lastIndexOf(fragment);
+  const mark = document.createElement("mark");
+  mark.textContent = fragment;
+  path.append(
+    evidence.slice(0, offset),
+    mark,
+    evidence.slice(offset + fragment.length),
+  );
+  steps.append(traceStep("Store path", path));
+
+  // Only a matching recipe supports a claim about the digest.
+  if (kind === "name") {
+    steps.append(
+      traceStep(
+        "System name",
+        null,
+        "NixOS usually puts the hostname between nixos-system- and the release. A custom system name can change that.",
+      ),
+    );
+  } else if (kind === "unit") {
+    steps.append(
+      traceStep(
+        "Unit name",
+        null,
+        `Enabling this option normally generates ${fragment}. A custom unit can have the same name, so this is a guess.`,
+      ),
+    );
+  } else if (typeof value === "string") {
+    const [name, text] =
+      key === "i18n.defaultLocale"
+        ? ["locale.conf", `LANG=${value}\n\n`]
+        : ["vconsole.conf", `KEYMAP=${value}\n\n`];
+    const recipe = `pkgs.writeText "${name}" ${JSON.stringify(text)}`;
+    steps.append(
+      traceStep(
+        "Matching recipe",
+        snippet(recipe),
+        `Nix evaluated this recipe at build time. All 32 hash characters match, even without the file name.`,
+      ),
+    );
+  } else {
+    steps.append(
+      traceStep(
+        "Matching unit",
+        null,
+        `With ${key} enabled, our reference NixOS system produced a unit with the same 32-character hash. This identifies the unit even without its name.`,
+      ),
+    );
+  }
+  steps.append(
+    traceStep(
+      "Inferred setting",
+      snippet(`${key} = ${JSON.stringify(value)};`),
+    ),
+  );
+  return steps;
+}
+
+function row(item) {
   const details = document.createElement("details");
+  details.className = "row";
   const summary = document.createElement("summary");
-  summary.textContent = item.key;
-  const evidence = document.createElement("code");
-  evidence.className = "evidence";
-  evidence.textContent = item.evidence;
-  details.append(summary, evidence);
   const label = document.createElement("span");
   label.className = "kind";
   label.textContent = kinds[item.kind];
-  line.append(toggle, details, label);
-  return line;
+  summary.append(label, document.createTextNode(item.key));
+  details.append(summary, explain(item));
+  return details;
 }
 
 function load(input, source) {
@@ -167,23 +246,26 @@ function load(input, source) {
     );
   }
   if (!report.items.length) {
-    warnings.push(
-      "No recognized settings or packages. Try a full NixOS system closure.",
-    );
+    warnings.push("No recognized settings. Try a full NixOS system closure.");
   }
   byId("notice").textContent = warnings.join(" ");
   const settings = byId("settings");
-  const packages = byId("packages");
-  settings.replaceChildren();
-  packages.replaceChildren();
-  for (const item of report.items) {
-    const target = item.kind === "package" ? packages : settings;
-    target.append(row(item, report));
+  const hashes = report.items.filter((item) => item.kind === "hash");
+  const names = report.items.filter((item) => item.kind !== "hash");
+  const counts = [];
+  if (hashes.length) {
+    counts.push(hashes.length + " from hashes alone");
   }
-  const count = packages.childElementCount;
-  byId("count").textContent = count;
-  byId("candidates").hidden = !count;
-  byId("candidates").open = !settings.childElementCount;
+  if (names.length) {
+    counts.push(names.length + " from path names");
+  }
+  byId("breakdown").textContent = counts.length
+    ? counts.join(" · ") + ". Expand any setting to trace it back."
+    : "Package names alone cannot identify your configuration.";
+  settings.replaceChildren(...[...hashes, ...names].map(row));
+  if (settings.firstElementChild) {
+    settings.firstElementChild.open = true;
+  }
   showModule(report);
   byId("start").hidden = true;
   byId("results").hidden = false;
@@ -195,13 +277,12 @@ byId("reset").onclick = () => {
   ++readId;
   for (const id of [
     "settings",
-    "packages",
     "code",
     "machine",
     "stats",
     "notice",
-    "selected",
-    "count",
+    "total",
+    "breakdown",
   ]) {
     byId(id).replaceChildren();
   }
