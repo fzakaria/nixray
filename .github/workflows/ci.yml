@@ -21,3 +21,5 @@ jobs:
             experimental-features = nix-command flakes
       - run: nix fmt -- --ci
       - run: nix flake check -L
+      - name: Reproduce the withheld NixOS system path
+        run: tests/replay.sh

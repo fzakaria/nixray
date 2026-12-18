@@ -21,12 +21,26 @@
       apps = each (
         pkgs:
         let
+          replay = pkgs.writeShellApplication {
+            name = "replay";
+            runtimeInputs = [
+              pkgs.python3
+              pkgs.nix
+            ];
+            text = ''
+              exec python3 -IBS ${./experiments}/replay.py ${nixpkgs.outPath} "$@"
+            '';
+          };
           server = import ./nix/serve.nix {
             inherit pkgs;
             site = self.packages.${pkgs.system}.site;
           };
         in
         {
+          replay = {
+            type = "app";
+            program = "${replay}/bin/replay";
+          };
           serve = {
             type = "app";
             program = "${server}/bin/serve-site";
