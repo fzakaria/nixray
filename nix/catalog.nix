@@ -1,6 +1,10 @@
 # Only the output digests reach the browser. Evaluating the recipes needs
 # neither a Linux builder nor any of the resulting store objects.
-{ nixpkgs }:
+{
+  nixpkgs,
+  home-manager,
+  unstable,
+}:
 let
   inherit (nixpkgs) lib;
   platforms = [
@@ -69,9 +73,11 @@ let
   };
 
   # Keep a digest as data. A string context would pull the output into the site.
+  digest =
+    drv: builtins.unsafeDiscardStringContext (builtins.substring 0 32 (baseNameOf drv.outPath));
   entry = key: value: drv: {
     inherit key value;
-    hash = builtins.unsafeDiscardStringContext (builtins.substring 0 32 (baseNameOf drv.outPath));
+    hash = digest drv;
   };
 
   platform =
@@ -82,11 +88,15 @@ let
         modules = [
           {
             boot.isContainer = true;
+            nix.gc.automatic = true;
+            nix.optimise.automatic = true;
+            virtualisation.docker.autoPrune.enable = true;
             system.stateVersion = "25.11";
           }
         ]
         ++ map (key: lib.setAttrByPath (lib.splitString "." key) true) (builtins.attrNames units);
       };
+      edge = unstable.legacyPackages.${system};
       inherit (os.pkgs) writeText;
 
       # Preserve package versions separately from inferred NixOS options.
@@ -125,7 +135,28 @@ let
       keymap = name: entry "console.keyMap" name (writeText "vconsole.conf" "KEYMAP=${name}\n\n");
     in
     {
-      entries = lib.mapAttrsToList service units ++ map locale locales ++ map keymap keymaps;
+      entries = map (row: row // { inherit system; }) (
+        lib.mapAttrsToList service units
+        ++ map locale locales
+        ++ map keymap keymaps
+        ++ import ./recipes.nix {
+          inherit
+            os
+            digest
+            edge
+            keymaps
+            nixpkgs
+            ;
+        }
+        ++ import ./profiles.nix {
+          inherit
+            os
+            digest
+            home-manager
+            edge
+            ;
+        }
+      );
       components = lib.mapAttrsToList component components;
     };
 in

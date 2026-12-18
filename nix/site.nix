@@ -1,6 +1,11 @@
-{ pkgs, nixpkgs }:
+{
+  pkgs,
+  nixpkgs,
+  home-manager,
+  unstable,
+}:
 let
-  catalog = import ./catalog.nix { inherit nixpkgs; };
+  catalog = import ./catalog.nix { inherit nixpkgs home-manager unstable; };
   source = builtins.unsafeDiscardStringContext (builtins.substring 0 32 (baseNameOf nixpkgs.outPath));
   revisions = builtins.fromJSON (builtins.readFile ./revisions.json) // {
     ${source} = nixpkgs.rev;

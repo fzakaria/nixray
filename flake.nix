@@ -2,8 +2,19 @@
   description = "Infer a NixOS module from a list of store paths";
   inputs.nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
 
+  inputs.unstable.url = "github:NixOS/nixpkgs/04906337b6d53e8bb0eaf0470ae9f070a4d4eb55";
+  inputs.home-manager = {
+    url = "github:nix-community/home-manager/5643e73425b85ac359ba2aaf83deae8ce1cd7968";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
+
   outputs =
-    { self, nixpkgs }:
+    {
+      self,
+      nixpkgs,
+      home-manager,
+      unstable,
+    }:
     let
       systems = [
         "x86_64-linux"
@@ -14,7 +25,14 @@
     in
     {
       packages = each (pkgs: rec {
-        site = import ./nix/site.nix { inherit pkgs nixpkgs; };
+        site = import ./nix/site.nix {
+          inherit
+            pkgs
+            nixpkgs
+            home-manager
+            unstable
+            ;
+        };
         default = site;
       });
 
