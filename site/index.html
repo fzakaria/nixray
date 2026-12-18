@@ -195,6 +195,26 @@
           </p>
           <div id="profile-lists"></div>
         </section>
+        <details id="recovered" class="panel" hidden>
+          <summary id="file-count"></summary>
+          <p>
+            These files come from recipes that produced matching store hashes.
+            Each reference points to another hash in the input. A store path
+            identifies a recipe and cannot verify the bytes on your disk.
+          </p>
+          <div class="controls">
+            <input
+              type="search"
+              id="filter"
+              aria-label="Filter recovered files"
+              placeholder="Find a path or text"
+            />
+            <button id="archive" class="outline">
+              <svg><use href="#down" /></svg>Download .tar
+            </button>
+          </div>
+          <div id="files"></div>
+        </details>
         <div class="workspace">
           <div class="panel review">
             <h2>What gave it away?</h2>
@@ -241,10 +261,10 @@
       </p>
       <h3>Where settings come from</h3>
       <p>
-        A system name can reveal the hostname. A unit such as
-        <code>unit-tailscaled.service</code> suggests an enabled service. For a
-        hash match, nixray compares the digest against outputs computed with
-        nixpkgs <code id="revision"></code> for x86_64 and aarch64 Linux.
+        The flake includes settings backed by matching output hashes. nixray
+        evaluates reference recipes with nixpkgs <code id="revision"></code>
+        for x86_64 and aarch64 Linux. A match can recover effective settings.
+        Several Nix expressions can generate the same file.
       </p>
       <h3>What if you hide the names?</h3>
       <p>
@@ -255,10 +275,10 @@
       </p>
       <h3>What stays unknown</h3>
       <p>
-        Different configurations can give the same paths. Package names alone
-        cannot distinguish your choices from dependencies. Custom units and
-        other nixpkgs revisions can escape detection. The NixOS release does not
-        tell us your <code>system.stateVersion</code>.
+        The flake omits unverified pins, boot settings and state versions. Home
+        Manager settings are exported separately in the same flake. The profile
+        is linked when both the activation unit and Fish profile identify one
+        account and your system imports Home Manager.
       </p>
       <h3>Privacy</h3>
       <p>

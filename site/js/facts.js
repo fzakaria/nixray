@@ -158,7 +158,7 @@ export function fingerprint(report, sources, components = []) {
         short +
         ". The store hash above identifies a known nixpkgs source whose commit starts with " +
         short +
-        ". Only one source in the input fits both clues. The flake uses that commit."
+        ". Only one source in the input fits both clues. A pin also requires a matching generated os-release file."
       : "The store hash above identifies a known nixpkgs source. A dependency may have pulled in this revision, so the primary system pin remains unconfirmed.";
     add(
       matches ? "nixpkgs revision" : "nixpkgs source",

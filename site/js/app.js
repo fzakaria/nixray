@@ -1,11 +1,12 @@
 import { analyze, assignment, MAX_BYTES } from "./infer.js";
-import { homeFor, renderFlake } from "./flake.js";
+import { archive, recoverFiles } from "./files.js";
+import { homeFor, matched, renderFlake } from "./flake.js";
 import {
   components,
   entries,
+  fileIndex,
   revision,
   homeRevision,
-  unstableRevision,
 } from "./catalog.js";
 
 import { hosts, sources } from "./lookup.js";
@@ -23,63 +24,33 @@ const kinds = {
   unit: "Unit",
   file: "File",
 };
-// Illustrative paths with real digests for the small files and reference packages.
+// Every example path comes from an evaluated recipe. The example is a
+// small selection of public outputs, not a visitor's system closure.
+const samplePath = (predicate) => {
+  const row = entries.find(predicate);
+  return fileIndex[row.hash].path.split("/").slice(0, 4).join("/");
+};
+const sampleProfile = (profile, attr) => {
+  const row = entries.find((x) => x.profile === profile && x.attr === attr);
+  const suffix =
+    profile === "system" ? "_fish-completions" : "-fish-completions";
+  return "/nix/store/" + row.hash + "-" + row.name + suffix;
+};
 const example = [
-  "nixos-system-yje-26.05.20261116.f684076",
-  "unit-docker.service",
-  "unit-tailscaled.service",
-  "unit-sshd.socket",
-  "locale.conf",
-  "etc-hostname",
-  "source",
-  "initrd-linux-6.18.67",
-  "unit-home-manager-alice.service",
-  "hm_gitconfig",
-  "etc-os-release",
-  "security-wrapper-su-x86_64-unknown-linux-musl",
-  "unit-nix-gc.timer",
-  "system_fish-completions",
-  "alice-fish-completions",
-  "git-2.54.0_fish-completions",
-  "ripgrep-15.1.0-fish-completions",
-  "git-2.54.0",
-  "neovim-0.11.5",
-  "hello-2.12.3",
-]
-  .map((name, index) => {
-    let hash = String(index).padStart(32, "0");
-    if (name === "locale.conf") {
-      hash = entries.find((x) => x.value === "en_US.UTF-8").hash;
-    }
-    if (name === "unit-sshd.socket") {
-      hash = entries.find((x) => x.key === "services.openssh.enable").hash;
-    }
-    if (name === "etc-hostname") {
-      hash = Object.keys(hosts).find((key) => hosts[key] === "yje");
-    }
-    if (name === "unit-nix-gc.timer") {
-      hash = entries.find(
-        (x) => x.settings?.["nix.gc.dates"]?.[0] === "weekly",
-      ).hash;
-    }
-    const completion = entries.find(
-      (x) =>
-        x.profile &&
-        name ===
-          x.name + (x.profile === "system" ? "_" : "-") + "fish-completions",
-    );
-    if (completion) {
-      hash = completion.hash;
-    }
-    if (name === "etc-os-release") {
-      hash = entries.find((x) => x.release).hash;
-    }
-    if (name === "source") {
-      hash = Object.keys(sources).find((key) => sources[key] === revision);
-    }
-    return "/nix/store/" + hash + "-" + name;
-  })
-  .join("\n");
+  "/nix/store/" +
+    Object.keys(hosts).find((key) => hosts[key] === "yje") +
+    "-etc-hostname",
+  samplePath((x) => x.release),
+  samplePath((x) => x.value === "en_US.UTF-8"),
+  samplePath((x) => x.key === "services.openssh.enable"),
+  samplePath((x) => x.key === "services.tailscale.enable"),
+  samplePath((x) => x.settings?.["nix.gc.dates"]?.[0] === "weekly"),
+  sampleProfile("system", "git"),
+  sampleProfile("home", "ripgrep"),
+  "/nix/store/" +
+    Object.keys(sources).find((key) => sources[key] === revision) +
+    "-source",
+].join("\n");
 let feedback;
 let readId = 0;
 byId("revision").textContent = revision.slice(0, 7);
@@ -127,23 +98,23 @@ byId("download").onclick = () => {
   const file = new Blob([byId("code").textContent], {
     type: "text/plain;charset=utf-8",
   });
+  download(file, "flake.nix");
+};
+
+function download(file, name) {
   const link = document.createElement("a");
   link.href = URL.createObjectURL(file);
-  link.download = "flake.nix";
+  link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), revokeDelay);
-};
+}
 
 function showFlake(report) {
   // Use text nodes to keep the input out of HTML.
   const code = byId("code");
   code.replaceChildren();
   code.parentElement.scrollTo(0, 0);
-  const flake = renderFlake(report, {
-    revision,
-    homeRevision,
-    unstableRevision,
-  });
+  const flake = renderFlake(report);
   for (const token of flake.split(/(#[^\n]*|"[^"]*"|\btrue\b)/g)) {
     const span = document.createElement("span");
     if (token.startsWith("#")) {
@@ -155,10 +126,10 @@ function showFlake(report) {
     span.textContent = token;
     code.append(span);
   }
-  const count = report.items.length + report.home.items.length;
+  const count =
+    matched(report.items).length + matched(report.home.items).length;
   byId("total").textContent = count + (count === 1 ? " setting" : " settings");
-  byId("download").disabled = byId("copy-code").disabled =
-    !count && !report.home.enabled && !report.release;
+  byId("download").disabled = byId("copy-code").disabled = !count;
 }
 
 function traceStep(label, code, explanation) {
@@ -327,6 +298,8 @@ const priorities = [
   "nixpkgs source",
   "Linux kernel",
   "Home Manager user",
+  "Home Manager candidate",
+  "NixOS build",
   "Wrapper target",
   "Package platform",
   "Version date",
@@ -360,6 +333,62 @@ function showFingerprint(facts) {
   byId("more").textContent = "More evidence (" + rest.length + ")";
   byId("versions").replaceChildren(...rest.map(factRow));
 }
+
+function showFiles(files) {
+  const area = byId("recovered");
+  area.hidden = !files.length;
+  area.open = false;
+  const list = byId("files");
+  list.replaceChildren();
+  byId("filter").value = "";
+  const encoder = new TextEncoder();
+  let bytes = 0;
+  let links = 0;
+  for (const file of files) {
+    const row = document.createElement("details");
+    const title = document.createElement("summary");
+    const content = document.createElement("pre");
+    const size = encoder.encode(file.contents).length;
+    const filename = file.path
+      .split("/")
+      .pop()
+      .replace(/^[a-z0-9]{32}-/, "");
+    bytes += size;
+    links += file.references.length;
+    title.textContent = filename + " · " + size.toLocaleString() + " B";
+    content.textContent = file.contents;
+    content.tabIndex = 0;
+    const button = document.createElement("button");
+    button.textContent = "Copy contents";
+    button.onclick = () => copy(content);
+    row.append(title, snippet(file.path), content, button);
+    if (file.references.length) {
+      const refs = document.createElement("details");
+      const label = document.createElement("summary");
+      label.textContent =
+        "Referenced paths in your input (" + file.references.length + ")";
+      refs.append(label, snippet(file.references.join("\n")));
+      row.append(refs);
+    }
+    list.append(row);
+  }
+  byId("file-count").textContent =
+    "Recovered files (" +
+    files.length +
+    ") · " +
+    bytes.toLocaleString() +
+    " bytes · " +
+    links +
+    " references";
+  byId("archive").onclick = () => download(archive(files), "nixray.tar");
+  list.scrollTop = 0;
+}
+byId("filter").oninput = (event) => {
+  const query = event.target.value.trim().toLowerCase();
+  for (const row of byId("files").children) {
+    row.hidden = !row.textContent.toLowerCase().includes(query);
+  }
+};
 
 function showProfiles(profiles) {
   // Keep large closures as two text blocks. Each row pairs an input with its evidence.
@@ -407,6 +436,17 @@ function decode(input) {
   report.input = [...report.observations.keys()].join("\n");
   report.facts = fingerprint(report, sources, components);
   report.home = homeFor(report);
+  if (report.manual) {
+    report.facts.push({
+      label: "Home Manager candidate",
+      value: homeRevision,
+      evidence: report.manual,
+      kind: "hash",
+      reason:
+        "This commit produced the same home-configuration.nix manual digest with the reference nixpkgs. Commits that leave the manual unchanged can also match.",
+    });
+  }
+  report.files = recoverFiles(report, fileIndex, hosts);
   return report;
 }
 
@@ -449,6 +489,7 @@ function showResult(report, source) {
   byId("input-label").textContent = "Decoder input · " + label;
   showFingerprint(report.facts);
   showProfiles(report.profiles);
+  showFiles(report.files);
   byId("machine").textContent = report.host || "System closure";
   byId("stats").textContent = [
     source,
@@ -460,7 +501,7 @@ function showResult(report, source) {
     .filter(Boolean)
     .join(" · ");
   const warnings = [];
-  if (!report.root && source !== "Hashes only") {
+  if (!report.root && !report.build && source !== "Hashes only") {
     warnings.push("No system name found. Results may be partial.");
   }
   if (report.conflicts.length) {
@@ -468,42 +509,42 @@ function showResult(report, source) {
       "Conflicting matches omitted for " + report.conflicts.join(", ") + ".",
     );
   }
-  if (!report.items.length && !report.facts.length && !report.home.enabled) {
+  if (
+    !report.items.length &&
+    !report.facts.length &&
+    !report.home.enabled &&
+    !report.files.length
+  ) {
     warnings.push("No recognized settings. Try a full NixOS system closure.");
   }
   byId("notice").textContent = warnings.join(" ");
   const settings = byId("settings");
   // The hostname trace shows how each digest character narrows the search.
-  const hashes = report.items.filter((item) => item.kind === "hash");
+  const hashes = matched(report.items);
   hashes.sort(
     (a, b) =>
       Number(b.key === "networking.hostName") -
       Number(a.key === "networking.hostName"),
   );
-  const names = report.items.filter((item) => item.kind !== "hash");
-  const counts = [];
-  if (hashes.length) {
-    counts.push(hashes.length + " from hashes alone");
-  }
-  if (names.length) {
-    counts.push(names.length + " from path names");
-  }
-  byId("breakdown").textContent = counts.length
-    ? counts.join(" · ") + ". Expand any setting to trace it back."
-    : "Package names alone cannot identify your configuration.";
-  settings.replaceChildren(...[...hashes, ...names].map(row));
+  const homeMatches = matched(report.home.items);
+  const count = hashes.length + homeMatches.length;
+  byId("breakdown").textContent = count
+    ? count +
+      " settings matched by hash. Expand a setting to see the recipe. Defaults can produce the same output."
+    : "No settings matched a reference recipe.";
+  settings.replaceChildren(...hashes.map(row));
   if (settings.firstElementChild) {
     settings.firstElementChild.open = true;
   }
   const home = byId("home-settings");
-  home.replaceChildren(...report.home.items.map(row));
-  byId("home-evidence").hidden = !report.home.enabled;
+  home.replaceChildren(...homeMatches.map(row));
+  byId("home-evidence").hidden = !homeMatches.length;
   byId("home-label").textContent = report.home.user
     ? "Home Manager · " + report.home.user
     : "Home Manager · unknown account";
   byId("home-note").textContent = report.home.user
-    ? "The activation unit names this account. Generated files suggest the options below."
-    : "The closure does not identify a unique account. The flake leaves the user binding commented out.";
+    ? "The activation unit and Fish profile agree on the account. The flake binds the profile when you import Home Manager."
+    : "The flake exports a home module without assigning it to an account.";
   showFlake(report);
   byId("start").hidden = true;
   byId("results").hidden = false;
@@ -514,9 +555,13 @@ function showResult(report, source) {
 byId("reset").onclick = () => {
   ++readId;
   byId("strip").onclick = null;
+  byId("archive").onclick = null;
+  byId("filter").value = "";
   for (const id of [
     "decoder-input",
     "profile-lists",
+    "files",
+    "file-count",
     "home-settings",
     "home-label",
     "home-note",

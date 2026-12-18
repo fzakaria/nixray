@@ -24,10 +24,19 @@ export function homeFor(report) {
     report.facts
       ?.filter((f) => f.label === "Home Manager user")
       .map((f) => f.value) ?? [];
-  const user =
+  // An activation unit alone cannot attribute the observed profile to one user.
+  const account =
     users.length === 1 && ACCOUNT.test(users[0]) ? users[0] : undefined;
+  const user =
+    account &&
+    [...report.observations.values()].some(
+      (x) => x.name === account + "-fish-completions",
+    )
+      ? account
+      : undefined;
   const programs = new Map();
-  let enabled = users.length > 0 || report.profiles.home.length > 0;
+  let enabled =
+    !!report.manual || users.length > 0 || report.profiles.home.length > 0;
   for (const [line, { name }] of report.observations) {
     if (name === "home-manager-generation" || name === "home-manager-files") {
       enabled = true;
@@ -49,6 +58,16 @@ export function homeFor(report) {
     }
   }
   const items = [];
+  if (report.manual) {
+    items.push({
+      key: "manual.manpages.enable",
+      value: true,
+      kind: "hash",
+      evidence: report.manual,
+      proof:
+        "The pinned Home Manager and nixpkgs inputs reproduce the home-configuration.nix manual. Several commits can generate identical documentation.",
+    });
+  }
   if (enabled) {
     const fish =
       report.profiles.home.find((pkg) => pkg.kind === "hash") ??
@@ -94,117 +113,90 @@ function packageList(packages, items) {
   return [...new Set(selected)].sort();
 }
 
-export function renderFlake(report, refs) {
+// Export the settings backed by complete output digests. Name-based clues
+// stay in the report. Finding a kernel alone cannot identify the boot choice.
+export function matched(items) {
+  return items.filter(
+    (item) => item.kind === "hash" && item.key !== "boot.kernelPackages",
+  );
+}
+
+export function renderFlake(report) {
   const home = report.home ?? homeFor(report);
+  const system = matched(report.items);
+  const homeSettings = matched(home.items);
+  const host = system.find((item) => item.key === "networking.hostName")?.value;
+  const platform = system.find(
+    (item) => item.key === "nixpkgs.hostPlatform",
+  )?.value;
+
+  // Require an independent os-release match and a unique, matching source
+  // tree before emitting a nixpkgs URL. Never substitute the catalog pin.
   const pin = report.facts?.find(
     (f) =>
       f.label === "nixpkgs revision" &&
       f.kind === "hash" &&
       COMMIT.test(f.value),
   )?.value;
-  const unstable = report.nixPackage === "unstable";
-  const host = report.host || "recovered";
-  const lines = ["{", "  # Inferred by nixray. Review before use."];
-  if (report.release) {
-    lines.push("  # NixOS " + report.release);
-  }
-  if (!pin) {
+  const suffix = report.build?.release.split(".").pop();
+  const pinned =
+    pin &&
+    suffix &&
+    pin.startsWith(suffix) &&
+    report.release === report.build.release;
+  const lines = ["{"];
+  if (pinned) {
     lines.push(
-      "  # Reference nixpkgs pin. The input did not confirm the system revision.",
+      "  # Source tree and /etc/os-release agree on NixOS " +
+        report.build.release +
+        ".",
+      '  inputs.nixpkgs.url = "github:NixOS/nixpkgs/' + pin + '";',
+      "",
     );
   }
-  lines.push(
-    '  inputs.nixpkgs.url = "github:NixOS/nixpkgs/' +
-      (pin ?? refs.revision) +
-      '";',
-  );
-  const args = ["nixpkgs"];
-  if (unstable) {
-    lines.push(
-      "  # This Nix package reproduced the garbage collection script.",
-      '  inputs.unstable.url = "github:NixOS/nixpkgs/' +
-        refs.unstableRevision +
-        '";',
-    );
-    args.push("unstable");
-  }
-  if (home.enabled) {
-    lines.push(
-      "  # Home Manager reference pin. Its original revision is unknown.",
-      '  inputs.home-manager.url = "github:nix-community/home-manager/' +
-        refs.homeRevision +
-        '";',
-      '  inputs.home-manager.inputs.nixpkgs.follows = "nixpkgs";',
-    );
-    args.push("home-manager");
-  }
-  lines.push("", "  outputs = { " + args.join(", ") + ", ... }:");
-  if (home.enabled) {
-    lines.push(
-      "    let",
-      "      home = { pkgs, ... }: {",
-      "        # Supply home.stateVersion from your existing configuration.",
-    );
-    for (const item of home.items) {
-      lines.push("        " + assignment(item));
+  lines.push("  outputs = { self" + (pinned ? ", nixpkgs" : "") + ", ... }: {");
+  if (homeSettings.length) {
+    lines.push("    homeModules.default = { pkgs, ... }: {");
+    for (const item of homeSettings) {
+      lines.push("      " + assignment(item));
     }
-    const attrs = packageList(report.profiles.home, home.items);
+    const attrs = packageList(report.profiles.home, homeSettings);
     if (attrs.length) {
       lines.push(
-        "        # Matched Fish inputs. Modules may also supply these packages.",
-        "        home.packages = with pkgs; [ " + attrs.join(" ") + " ];",
+        "      # Exact Home Manager Fish inputs, including module additions.",
+        "      home.packages = with pkgs; [ " + attrs.join(" ") + " ];",
       );
     }
-    lines.push("      };", "    in");
+    lines.push("    };", "");
   }
-  lines.push(
-    "    {",
-    '      nixosConfigurations."' + host + '" = nixpkgs.lib.nixosSystem {',
-    "        modules = [",
-  );
-  if (home.enabled) {
-    lines.push("          home-manager.nixosModules.home-manager");
-  }
-  lines.push(
-    "          ({ pkgs, ... }: {",
-    "            # Restore the hardware, boot, account and state version settings.",
-  );
-  if (home.enabled) {
-    if (home.user) {
-      lines.push('            home-manager.users."' + home.user + '" = home;');
-    } else {
+
+  const bind = homeSettings.length && home.user;
+  if (system.length || bind) {
+    const args = bind ? "pkgs, lib, options" : "pkgs";
+    lines.push(
+      "    nixosModules.default = { " + args + ", ... }: {",
+      "      config = {",
+    );
+    for (const item of system) {
+      lines.push("        " + assignment(item));
+    }
+    if (bind) {
       lines.push(
-        "            # Bind the recovered settings after verifying the account.",
-        '            # home-manager.users."YOUR_USER" = home;',
+        "      } // lib.optionalAttrs (options ? home-manager) {",
+        '        home-manager.users."' +
+          home.user +
+          '" = self.homeModules.default;',
       );
     }
+    lines.push("      };", "    };");
   }
-  if (unstable) {
+  if (pinned && host && platform) {
     lines.push(
-      "            nix.package = unstable.legacyPackages.${pkgs.stdenv.hostPlatform.system}.nixVersions.latest;",
-    );
-  } else if (report.nixPackage === "latest") {
-    lines.push("            nix.package = pkgs.nixVersions.latest;");
-  }
-  for (const item of report.items) {
-    lines.push("            " + assignment(item));
-  }
-  const system = packageList(report.profiles.system, report.items);
-  if (system.length) {
-    lines.push(
-      "            # Fish also includes extra completion packages and module defaults.",
-      "            # environment.systemPackages = with pkgs; [ " +
-        system.join(" ") +
-        " ];",
+      "",
+      '    nixosConfigurations."' + host + '" = nixpkgs.lib.nixosSystem {',
+      "      modules = [ self.nixosModules.default ];",
+      "    };",
     );
   }
-  return [
-    ...lines,
-    "          })",
-    "        ];",
-    "      };",
-    "    };",
-    "}",
-    "",
-  ].join("\n");
+  return [...lines, "  };", "}", ""].join("\n");
 }

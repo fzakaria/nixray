@@ -18,8 +18,8 @@ function decode(names) {
   return report;
 }
 
-test("wire a single account into the same flake as NixOS", () => {
-  // Check the source pin, inline modules and account binding without guessing a state version.
+test("omit all unconfirmed inputs and name-only settings", () => {
+  // Even an apparent system label and unit names cannot establish the recipes.
   const report = decode([
     "nixos-system-orbit-26.05.20261116.f684076",
     "unit-home-manager-alice.service",
@@ -27,16 +27,30 @@ test("wire a single account into the same flake as NixOS", () => {
     "unit-sshd.socket",
   ]);
   const flake = renderFlake(report, references);
-  assert.ok(flake.includes("github:NixOS/nixpkgs/" + revision));
-  assert.match(flake, /nixosConfigurations\."orbit" = nixpkgs.lib.nixosSystem/);
-  assert.match(flake, /home-manager.nixosModules.home-manager/);
-  assert.match(flake, /home-manager.users\."alice" = home;/);
-  assert.match(flake, /programs.git.enable = true;/);
-  assert.match(flake, /services.openssh.enable = true;/);
   assert.doesNotMatch(
     flake,
-    /stateVersion =|\.\/configuration.nix|\.\/home.nix/,
+    /inputs\.|alice|orbit|programs.git|openssh|pkgs.nixVersions|YOUR_USER|recovered/,
   );
+});
+
+test("wire a corroborated account without pinning Home Manager", () => {
+  // A matching activation and completion aggregate identify the account. Only hash-backed settings belong in the home module.
+  const report = analyze(
+    [
+      path("alice-fish-completions"),
+      path("unit-home-manager-alice.service"),
+      path("hm_gitconfig"),
+      "b".repeat(32),
+    ].join("\n"),
+    [{ hash: "b".repeat(32), manual: true }],
+  );
+  report.facts = fingerprint(report, {});
+  const flake = renderFlake(report, references);
+  assert.match(
+    flake,
+    /home-manager.users\."alice" = self.homeModules.default;/,
+  );
+  assert.doesNotMatch(flake, /inputs.home-manager|programs.git|stateVersion =/);
 });
 
 test("preserve anonymous Home Manager matches without inventing accounts", () => {
@@ -47,7 +61,7 @@ test("preserve anonymous Home Manager matches without inventing accounts", () =>
   const flake = renderFlake(report, references);
   assert.match(flake, /home.packages = with pkgs; \[ ripgrep \];/);
   assert.match(flake, /programs.fish.generateCompletions = true;/);
-  assert.match(flake, /# home-manager.users/);
+  assert.match(flake, /homeModules.default/);
   assert.doesNotMatch(flake, /^\s*home-manager.users/m);
 });
 
@@ -68,4 +82,14 @@ test("explain how two independent inputs identify the pin", () => {
   const match = report.facts.find((f) => f.label === "nixpkgs revision");
   assert.match(match.reason, /f684076/);
   assert.match(match.reason, /26.05.20261116/);
+});
+
+test("omit candidate revisions even for a matching manual and script", () => {
+  // Reproducing an output cannot identify a unique repository revision.
+  const manual = analyze(hash, [
+    { hash, manual: true, nixPackage: "unstable" },
+  ]);
+  const flake = renderFlake(manual, references);
+  assert.match(flake, /manual.manpages.enable = true;/);
+  assert.doesNotMatch(flake, /inputs\.|unstable|github:|YOUR_USER|recovered/);
 });

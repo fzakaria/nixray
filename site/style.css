@@ -843,3 +843,58 @@ pre {
 #home-note {
   font-size: 0.88rem;
 }
+#recovered {
+  margin-bottom: 1.35rem;
+  padding: 1.1rem 1.4rem;
+}
+#file-count {
+  color: var(--blue);
+  font-weight: 600;
+  line-height: 1.6;
+}
+#recovered p {
+  color: var(--muted);
+  line-height: 1.5;
+  margin: 0.8rem 0;
+  font-size: 0.92rem;
+}
+#recovered .controls {
+  flex-wrap: wrap;
+}
+#filter {
+  flex: 1;
+  min-width: 9rem;
+  padding: 0.7rem;
+  font: inherit;
+  color: var(--ink);
+  background: var(--tint);
+  border-radius: 8px;
+  border: 1px solid var(--line);
+}
+#files {
+  margin-top: 0.85rem;
+  overflow: auto;
+  max-height: 58vh;
+}
+#files details {
+  border-top: 1px solid var(--line);
+  padding: 0.75rem 0;
+  font: 0.85rem/1.6 var(--mono);
+  overflow-wrap: anywhere;
+}
+#files code,
+#files pre {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0.5rem 0;
+}
+#files pre {
+  color: var(--ink);
+  background: var(--tint);
+  padding: 0.75rem;
+}
+#files button {
+  color: var(--blue);
+  margin-bottom: 0.5rem;
+}

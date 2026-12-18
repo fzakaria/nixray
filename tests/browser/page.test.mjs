@@ -167,7 +167,7 @@ test("recover generated files from known reference digests", async () => {
     'nixpkgs.hostPlatform = "x86_64-linux"',
     "github:NixOS/nixpkgs/f68407657ad294471eb4b2e65d193df26edf729f",
     "26.05.20261116.f684076",
-    "# environment.systemPackages = with pkgs; [ ripgrep ];",
+
     "home.packages = with pkgs; [ ripgrep ];",
   ]) {
     assert.ok(code.includes(line), line + " missing in " + code);
