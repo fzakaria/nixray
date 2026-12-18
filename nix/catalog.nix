@@ -75,8 +75,13 @@ let
   # Keep a digest as data. A string context would pull the output into the site.
   digest =
     drv: builtins.unsafeDiscardStringContext (builtins.substring 0 32 (baseNameOf drv.outPath));
+  fileOutput = drv: suffix: {
+    path = builtins.unsafeDiscardStringContext (drv.outPath + suffix);
+    contents = builtins.unsafeDiscardStringContext drv.text;
+  };
   entry = key: value: drv: {
     inherit key value;
+    file = fileOutput drv "";
     hash = digest drv;
   };
 
@@ -125,7 +130,12 @@ let
         value = pkg.version;
         hash = (entry label pkg.version pkg).hash;
       };
-      service = key: name: entry key true os.config.systemd.units.${name}.unit;
+      service =
+        key: name:
+        let
+          drv = os.config.systemd.units.${name}.unit;
+        in
+        (entry key true drv) // { file = fileOutput drv "/${name}"; };
       locale =
         lang:
         let
@@ -133,18 +143,18 @@ let
         in
         entry "i18n.defaultLocale" value (writeText "locale.conf" "LANG=${value}\n\n");
       keymap = name: entry "console.keyMap" name (writeText "vconsole.conf" "KEYMAP=${name}\n\n");
-    in
-    {
-      entries = map (row: row // { inherit system; }) (
+      desktop = import ./desktop.nix { inherit os digest fileOutput; };
+      rows = map (row: row // { inherit system; }) (
         lib.mapAttrsToList service units
         ++ map locale locales
         ++ map keymap keymaps
-        ++ import ./desktop.nix { inherit os digest; }
+        ++ desktop.entries
         ++ import ./recipes.nix {
           inherit
             os
             digest
             edge
+            fileOutput
             keymaps
             nixpkgs
             ;
@@ -158,7 +168,23 @@ let
             ;
         }
       );
+    in
+    {
+      entries = map (row: removeAttrs row [ "file" ]) rows;
+      files = desktop.files ++ map (row: row.file) (builtins.filter (row: row ? file) rows);
       components = lib.mapAttrsToList component components;
     };
 in
 map platform platforms
+++ [
+  (
+    let
+      portable = import ./binfmt.nix { inherit nixpkgs; };
+    in
+    {
+      entries = map (row: removeAttrs row [ "file" ]) portable;
+      files = map (row: row.file) portable;
+      components = [ ];
+    }
+  )
+]

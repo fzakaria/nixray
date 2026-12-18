@@ -4,6 +4,7 @@
   os,
   digest,
   keymaps,
+  fileOutput,
   edge,
   nixpkgs,
 }:
@@ -12,6 +13,7 @@ let
   inherit (pkgs) lib writeText;
   inherit (lib) concatMap;
   match = drv: proof: settings: {
+    file = fileOutput drv "";
     hash = digest drv;
     inherit proof settings;
   };
@@ -28,7 +30,10 @@ let
           builtins.replaceStrings [ before ] [ after ] prev.text;
       });
     in
-    match variant "${name}\n${after}" settings;
+    (match variant "${name}\n${after}" settings)
+    // {
+      file = fileOutput variant "/${name}";
+    };
 
   socket =
     port:
@@ -107,6 +112,7 @@ let
       "nix.gc.options" = options;
     })
     // {
+      file = fileOutput script "/bin/nix-gc-start";
       nixPackage =
         if package.outPath == edge.nixVersions.latest.outPath then
           "unstable"
@@ -226,6 +232,7 @@ in
   {
     inherit release;
     hash = digest (writeText "etc-os-release" releaseFile);
+    file = fileOutput (writeText "etc-os-release" releaseFile) "";
   }
   {
     kernel = kernel.version;

@@ -176,9 +176,16 @@ let
       attr = attrs.${digest pkg} or null;
       hash = digest drv;
     };
+  manuals = builtins.filter (
+    p: (p.name or "") == "home-configuration-reference-manpage"
+  ) homeConfig.config.home.packages;
+  manual = pkg: {
+    hash = digest pkg;
+    manual = true;
+  };
   system = systemConfig.config.environment.etc."fish/generated_completions".source.paths;
   home = builtins.filter (
     p: lib.hasSuffix "-fish-completions" (p.name or "")
   ) homeConfig.config.home.extraDependencies;
 in
-lib.unique (map (completion "system") system ++ map (completion "home") home)
+map manual manuals ++ lib.unique (map (completion "system") system ++ map (completion "home") home)

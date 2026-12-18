@@ -10,10 +10,17 @@ let
   revisions = builtins.fromJSON (builtins.readFile ./revisions.json) // {
     ${source} = nixpkgs.rev;
   };
+  fileIndex = builtins.listToAttrs (
+    map (file: {
+      name = builtins.substring (builtins.stringLength "/nix/store/") 32 file.path;
+      value = file;
+    }) (pkgs.lib.concatMap (p: p.files) catalog)
+  );
   data = pkgs.writeText "catalog.js" ''
     export const revision = "${nixpkgs.rev}";
     export const homeRevision = "${home-manager.rev}";
     export const unstableRevision = "${unstable.rev}";
+    export const fileIndex = ${builtins.toJSON fileIndex};
     export const entries = ${builtins.toJSON (pkgs.lib.concatMap (p: p.entries) catalog)};
     export const components = ${builtins.toJSON (pkgs.lib.concatMap (p: p.components) catalog)};
   '';

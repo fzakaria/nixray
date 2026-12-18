@@ -1,6 +1,10 @@
 # Compare generated desktop units and files against the pinned NixOS modules.
 # Package outputs alone do not establish whether the service was enabled.
-{ os, digest }:
+{
+  os,
+  digest,
+  fileOutput,
+}:
 let
   inherit (os.pkgs) lib;
   desktop = os.extendModules {
@@ -86,6 +90,7 @@ let
     in
     {
       hash = digest variant;
+      file = fileOutput variant "/bluetooth.service";
       proof = "bluetooth.service\n" + flag;
       settings = {
         "hardware.bluetooth.enable" = true;
@@ -151,36 +156,43 @@ let
     "yubikey-agent.service" = "services.yubikey-agent.enable";
   };
 in
-generated
-++ map bluetoothUnit [
-  [ "bap" ]
-  [ "sap" ]
-  [
-    "bap"
-    "sap"
-  ]
-  [
-    "sap"
-    "bap"
-  ]
-]
-++ map bluetoothFile (
-  lib.cartesianProduct {
-    mode = [
-      "dual"
-      "bredr"
-      "le"
-    ];
-    power = [
-      true
-      false
-    ];
-    experimental = [
-      true
-      false
-      null
-    ];
-  }
-)
-++ lib.mapAttrsToList (unit config.systemd.units) system
-++ lib.mapAttrsToList (unit config.systemd.user.units) user
+{
+  files = import ./files.nix {
+    inherit config lib;
+    file = fileOutput;
+  };
+  entries =
+    generated
+    ++ map bluetoothUnit [
+      [ "bap" ]
+      [ "sap" ]
+      [
+        "bap"
+        "sap"
+      ]
+      [
+        "sap"
+        "bap"
+      ]
+    ]
+    ++ map bluetoothFile (
+      lib.cartesianProduct {
+        mode = [
+          "dual"
+          "bredr"
+          "le"
+        ];
+        power = [
+          true
+          false
+        ];
+        experimental = [
+          true
+          false
+          null
+        ];
+      }
+    )
+    ++ lib.mapAttrsToList (unit config.systemd.units) system
+    ++ lib.mapAttrsToList (unit config.systemd.user.units) user;
+}
