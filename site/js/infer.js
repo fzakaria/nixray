@@ -188,6 +188,7 @@ export function analyze(text, entries = [], hosts = {}) {
   const catalog = new Map(entries.map((entry) => [entry.hash, entry]));
   const profiles = profilesFor(paths, catalog);
   let build;
+  let nixPackage;
   const findings = new Map();
   const conflicts = new Set();
 
@@ -216,6 +217,9 @@ export function analyze(text, entries = [], hosts = {}) {
       record(HOSTNAME, hosts[hash], "hash", line);
     }
     const hit = catalog.get(hash);
+    if (hit?.nixPackage) {
+      nixPackage = hit.nixPackage;
+    }
     if (hit?.release) {
       build = { release: hit.release, evidence: line };
     }
@@ -291,6 +295,7 @@ export function analyze(text, entries = [], hosts = {}) {
     release: label || build?.release,
     build,
     profiles,
+    nixPackage,
     items,
     paths: paths.size,
     skipped,

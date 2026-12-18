@@ -9,7 +9,7 @@
     />
     <meta
       name="description"
-      content="Infer a NixOS module from nix-store -qR output. Inspect the evidence and download a configuration locally in your browser."
+      content="Infer a NixOS flake from nix-store -qR output. Inspect the evidence and download a configuration locally in your browser."
     />
     <title>nixray · NixOS configuration recovery</title>
     <link rel="icon" href="img/mark.svg" />
@@ -199,14 +199,18 @@
           <div class="panel review">
             <h2>What gave it away?</h2>
             <p id="breakdown"></p>
+            <section id="home-evidence" hidden>
+              <h3 id="home-label"></h3>
+              <p id="home-note"></p>
+              <div id="home-settings"></div>
+            </section>
+            <h3>NixOS</h3>
             <div id="settings"></div>
           </div>
           <div class="preview">
             <div class="editor">
               <div class="filename">
-                <svg><use href="#file" /></svg>configuration.nix<button
-                  id="copy-code"
-                >
+                <svg><use href="#file" /></svg>flake.nix<button id="copy-code">
                   <svg><use href="#copy" /></svg><span>Copy</span>
                 </button>
               </div>
@@ -215,13 +219,13 @@
             <div class="actions">
               <span id="total" aria-live="polite"></span
               ><button id="download" class="primary">
-                <svg><use href="#down" /></svg>Download .nix
+                <svg><use href="#down" /></svg>Download flake.nix
               </button>
             </div>
             <p>
-              Review this module before importing it. Enabling a service can
-              expose a network port. Keep your existing hardware, boot and state
-              settings.
+              Review the inferred services and packages before use. Add your
+              existing hardware, boot and account definitions and the original
+              state versions. The flake is incomplete without them.
             </p>
           </div>
         </div>

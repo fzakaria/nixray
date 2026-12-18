@@ -1,5 +1,12 @@
-import { analyze, assignment, render, MAX_BYTES } from "./infer.js";
-import { components, entries, revision } from "./catalog.js";
+import { analyze, assignment, MAX_BYTES } from "./infer.js";
+import { homeFor, renderFlake } from "./flake.js";
+import {
+  components,
+  entries,
+  revision,
+  homeRevision,
+  unstableRevision,
+} from "./catalog.js";
 
 import { hosts, sources } from "./lookup.js";
 import { fingerprint } from "./facts.js";
@@ -27,6 +34,8 @@ const example = [
   "source",
   "initrd-linux-6.18.67",
   "unit-home-manager-alice.service",
+  "hm_gitconfig",
+  "etc-os-release",
   "security-wrapper-su-x86_64-unknown-linux-musl",
   "unit-nix-gc.timer",
   "system_fish-completions",
@@ -61,6 +70,9 @@ const example = [
     );
     if (completion) {
       hash = completion.hash;
+    }
+    if (name === "etc-os-release") {
+      hash = entries.find((x) => x.release).hash;
     }
     if (name === "source") {
       hash = Object.keys(sources).find((key) => sources[key] === revision);
@@ -117,16 +129,22 @@ byId("download").onclick = () => {
   });
   const link = document.createElement("a");
   link.href = URL.createObjectURL(file);
-  link.download = "configuration.nix";
+  link.download = "flake.nix";
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), revokeDelay);
 };
 
-function showModule(report) {
+function showFlake(report) {
   // Use text nodes to keep the input out of HTML.
   const code = byId("code");
   code.replaceChildren();
-  for (const token of render(report).split(/(#[^\n]*|"[^"]*"|\btrue\b)/g)) {
+  code.parentElement.scrollTo(0, 0);
+  const flake = renderFlake(report, {
+    revision,
+    homeRevision,
+    unstableRevision,
+  });
+  for (const token of flake.split(/(#[^\n]*|"[^"]*"|\btrue\b)/g)) {
     const span = document.createElement("span");
     if (token.startsWith("#")) {
       span.className = "comment";
@@ -137,10 +155,10 @@ function showModule(report) {
     span.textContent = token;
     code.append(span);
   }
-  const count = report.items.length;
+  const count = report.items.length + report.home.items.length;
   byId("total").textContent = count + (count === 1 ? " setting" : " settings");
   byId("download").disabled = byId("copy-code").disabled =
-    !count && !report.profiles.home.some((pkg) => pkg.attr) && !report.release;
+    !count && !report.home.enabled && !report.release;
 }
 
 function traceStep(label, code, explanation) {
@@ -360,7 +378,12 @@ function showProfiles(profiles) {
     const summary = document.createElement("summary");
     const matched = packages.filter((p) => p.kind === "hash").length;
     summary.textContent =
-      title + " · " + packages.length + " inputs (" + matched + " by hash)";
+      title +
+      " · " +
+      packages.length +
+      (packages.length === 1 ? " input (" : " inputs (") +
+      matched +
+      " by hash)";
     const lines = document.createElement("pre");
     lines.tabIndex = 0;
     lines.textContent = packages
@@ -383,6 +406,7 @@ function decode(input) {
   const report = analyze(input, entries, hosts);
   report.input = [...report.observations.keys()].join("\n");
   report.facts = fingerprint(report, sources, components);
+  report.home = homeFor(report);
   return report;
 }
 
@@ -444,7 +468,7 @@ function showResult(report, source) {
       "Conflicting matches omitted for " + report.conflicts.join(", ") + ".",
     );
   }
-  if (!report.items.length && !report.facts.length) {
+  if (!report.items.length && !report.facts.length && !report.home.enabled) {
     warnings.push("No recognized settings. Try a full NixOS system closure.");
   }
   byId("notice").textContent = warnings.join(" ");
@@ -471,7 +495,16 @@ function showResult(report, source) {
   if (settings.firstElementChild) {
     settings.firstElementChild.open = true;
   }
-  showModule(report);
+  const home = byId("home-settings");
+  home.replaceChildren(...report.home.items.map(row));
+  byId("home-evidence").hidden = !report.home.enabled;
+  byId("home-label").textContent = report.home.user
+    ? "Home Manager · " + report.home.user
+    : "Home Manager · unknown account";
+  byId("home-note").textContent = report.home.user
+    ? "The activation unit names this account. Generated files suggest the options below."
+    : "The closure does not identify a unique account. The flake leaves the user binding commented out.";
+  showFlake(report);
   byId("start").hidden = true;
   byId("results").hidden = false;
   byId("machine").focus({ preventScroll: true });
@@ -484,6 +517,9 @@ byId("reset").onclick = () => {
   for (const id of [
     "decoder-input",
     "profile-lists",
+    "home-settings",
+    "home-label",
+    "home-note",
     "facts",
     "versions",
     "more",

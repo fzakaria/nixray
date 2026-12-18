@@ -151,11 +151,15 @@ export function fingerprint(report, sources, components = []) {
   }
   for (const tree of trees) {
     const matches = aligned.length === 1 && aligned[0] === tree;
-    const reason =
-      "The source digest matches a nixpkgs tree in the local index. " +
-      (matches
-        ? "Its commit also matches the NixOS version."
-        : "The system could use another revision.");
+    const reason = matches
+      ? "NixOS " +
+        report.release +
+        " ends in " +
+        short +
+        ". The store hash above identifies a known nixpkgs source whose commit starts with " +
+        short +
+        ". Only one source in the input fits both clues. The flake uses that commit."
+      : "The store hash above identifies a known nixpkgs source. A dependency may have pulled in this revision, so the primary system pin remains unconfirmed.";
     add(
       matches ? "nixpkgs revision" : "nixpkgs source",
       tree.rev,

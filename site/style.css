@@ -835,3 +835,11 @@ pre {
 .trace code {
   white-space: pre-wrap;
 }
+.review h3 {
+  font-size: 1rem;
+  margin: 1.25rem 0 0.75rem;
+  overflow-wrap: anywhere;
+}
+#home-note {
+  font-size: 0.88rem;
+}
