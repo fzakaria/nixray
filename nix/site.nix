@@ -12,6 +12,8 @@ let
   };
   data = pkgs.writeText "catalog.js" ''
     export const revision = "${nixpkgs.rev}";
+    export const homeRevision = "${home-manager.rev}";
+    export const unstableRevision = "${unstable.rev}";
     export const entries = ${builtins.toJSON (pkgs.lib.concatMap (p: p.entries) catalog)};
     export const components = ${builtins.toJSON (pkgs.lib.concatMap (p: p.components) catalog)};
   '';

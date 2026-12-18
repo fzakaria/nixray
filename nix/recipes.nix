@@ -103,8 +103,17 @@ let
         name = "unit-script-nix-gc-start";
       };
     in
-    match script "Nix ${package.version}\nnix-collect-garbage ${options}" {
+    (match script "Nix ${package.version}\nnix-collect-garbage ${options}" {
       "nix.gc.options" = options;
+    })
+    // {
+      nixPackage =
+        if package.outPath == edge.nixVersions.latest.outPath then
+          "unstable"
+        else if package.outPath == pkgs.nix.outPath then
+          "default"
+        else
+          "latest";
     };
   policies = [
     ""

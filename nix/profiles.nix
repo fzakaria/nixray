@@ -11,7 +11,29 @@ let
   inherit (pkgs) lib;
   candidates = with pkgs; {
     inherit
+      aerc
       age
+      age-plugin-yubikey
+      asciinema
+      autojump
+      b4
+      bazel-buildtools
+      binutils
+      bind
+      clang-tools
+      comma
+      eternal-terminal
+      ghostty
+      git-graph
+      google-cloud-sdk
+      gradle
+      just
+      maven
+      niv
+      nixpkgs-review
+      radare2
+      shared-mime-info
+      zed-editor
       alejandra
       alacritty
       ansible
