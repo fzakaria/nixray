@@ -1,5 +1,8 @@
 import { analyze, render, MAX_BYTES } from "./infer.js";
-import { entries, revision } from "./catalog.js";
+import { components, entries, revision } from "./catalog.js";
+
+import { hosts, sources } from "./lookup.js";
+import { fingerprint } from "./facts.js";
 
 const byId = (id) => document.getElementById(id);
 const textarea = document.querySelector("textarea");
@@ -12,19 +15,23 @@ const kinds = {
   hash: "Hash",
   unit: "Unit",
 };
+// Illustrative paths with real digests for the small files and reference packages.
 const example = [
-  "nixos-system-orbit-26.05.20261116.f684076",
+  "nixos-system-yje-26.05.20261116.f684076",
   "unit-docker.service",
   "unit-tailscaled.service",
   "unit-sshd.socket",
   "locale.conf",
+  "etc-hostname",
+  "source",
+  "initrd-linux-6.18.67",
+  "unit-home-manager-alice.service",
+  "security-wrapper-su-x86_64-unknown-linux-musl",
   "git-2.53.0",
-  "ripgrep-15.1.0",
   "neovim-0.11.5",
   "hello-2.12.3",
 ]
   .map((name, index) => {
-    // The sample includes two catalog matches among synthetic path names.
     let hash = String(index).padStart(32, "0");
     if (name === "locale.conf") {
       hash = entries.find((x) => x.value === "en_US.UTF-8").hash;
@@ -32,10 +39,15 @@ const example = [
     if (name === "unit-sshd.socket") {
       hash = entries.find((x) => x.key === "services.openssh.enable").hash;
     }
+    if (name === "etc-hostname") {
+      hash = Object.keys(hosts).find((key) => hosts[key] === "yje");
+    }
+    if (name === "source") {
+      hash = Object.keys(sources).find((key) => sources[key] === revision);
+    }
     return "/nix/store/" + hash + "-" + name;
   })
   .join("\n");
-
 let feedback;
 let readId = 0;
 byId("revision").textContent = revision.slice(0, 7);
@@ -129,6 +141,27 @@ function snippet(text) {
   return code;
 }
 
+function narrowing(digest) {
+  // Count distinct names at each prefix length across both architectures.
+  let candidates = Object.keys(hosts);
+  const list = document.createElement("div");
+  list.className = "narrowing";
+  for (let n = 1; n <= digest.length; n++) {
+    const part = digest.slice(0, n);
+    candidates = candidates.filter((hash) => hash.startsWith(part));
+    const count = new Set(candidates.map((hash) => hosts[hash])).size;
+    const step = document.createElement("span");
+    const number = document.createElement("strong");
+    number.textContent = count.toLocaleString();
+    step.append(snippet(part), number);
+    list.append(step);
+    if (count === 1) {
+      break;
+    }
+  }
+  return list;
+}
+
 function explain(item) {
   // Highlight the exact part of the input used by the decoder.
   const { key, value, kind, evidence } = item;
@@ -152,7 +185,9 @@ function explain(item) {
     mark,
     evidence.slice(offset + fragment.length),
   );
-  steps.append(traceStep("Store path", path));
+  steps.append(
+    traceStep(evidence.startsWith("/") ? "Store path" : "Store digest", path),
+  );
 
   // Only a matching recipe supports a claim about the digest.
   if (kind === "name") {
@@ -169,6 +204,23 @@ function explain(item) {
         "Unit name",
         null,
         `Enabling this option normally generates ${fragment}. A custom unit can have the same name, so this is a guess.`,
+      ),
+    );
+  } else if (key === "networking.hostName") {
+    steps.append(
+      traceStep(
+        "Hostnames still possible",
+        narrowing(fragment),
+        "Each extra character rules out more of the 18,278 lowercase names in the index.",
+      ),
+    );
+    steps.append(
+      traceStep(
+        "Matching recipe",
+        snippet(
+          'pkgs.writeText "etc-hostname" ' + JSON.stringify(value + "\n"),
+        ),
+        "The complete hash matches the hostname file, including its trailing newline.",
       ),
     );
   } else if (typeof value === "string") {
@@ -214,19 +266,82 @@ function row(item) {
   return details;
 }
 
+const priorities = [
+  "nixpkgs revision",
+  "nixpkgs source",
+  "Linux kernel",
+  "Home Manager user",
+  "Wrapper target",
+  "Package platform",
+  "Version date",
+  "Nix",
+  "systemd",
+];
+function factRow(fact) {
+  const details = document.createElement("details");
+  const summary = document.createElement("summary");
+  const value = snippet(fact.value);
+  const reason = document.createElement("p");
+  reason.textContent = fact.reason;
+  summary.append(fact.label, value);
+  details.append(summary, snippet(fact.evidence), reason);
+  return details;
+}
+
+function showFingerprint(facts) {
+  const priority = (f) => priorities.indexOf(f.label);
+  const primary = facts
+    .filter((f) => priority(f) >= 0)
+    .sort((a, b) => priority(a) - priority(b));
+  const visible = primary.slice(0, 4);
+  const rest = facts
+    .filter((f) => !visible.includes(f))
+    .sort((a, b) => a.label.localeCompare(b.label));
+  byId("identity").hidden = !facts.length;
+  byId("facts").replaceChildren(...visible.map(factRow));
+  byId("inventory").hidden = !rest.length;
+  byId("inventory").open = !visible.length;
+  byId("more").textContent = "More evidence (" + rest.length + ")";
+  byId("versions").replaceChildren(...rest.map(factRow));
+}
+
+function decode(input) {
+  const report = analyze(input, entries, hosts);
+  report.facts = fingerprint(report, sources, components);
+  return report;
+}
+
 function load(input, source) {
   ++readId;
-  let report;
+  let full;
   try {
-    report = analyze(input, entries);
+    full = decode(input);
   } catch (error) {
     byId("error").textContent = error.message;
     return;
   }
 
-  // Discard the full input once the report contains the evidence it needs.
+  // Analyze only bare digests for the comparison. Drop the input after both passes.
+  const paths = [...full.observations.values()];
+  const named = paths.some((item) => item.name);
+  const bare = named ? decode(paths.map((item) => item.hash).join("\n")) : full;
+  delete full.observations;
+  delete bare.observations;
+  const strip = byId("strip");
+  strip.hidden = !named;
+  strip.textContent = "Strip path names";
+  strip.onclick = () => {
+    const hide = strip.textContent === "Strip path names";
+    strip.textContent = hide ? "Restore names" : "Strip path names";
+    showResult(hide ? bare : full, hide ? "Hashes only" : source);
+  };
   textarea.value = "";
   byId("error").textContent = "";
+  showResult(full, named ? source : "Hashes only");
+}
+
+function showResult(report, source) {
+  showFingerprint(report.facts);
   byId("machine").textContent = report.host || "System closure";
   byId("stats").textContent = [
     source,
@@ -237,7 +352,7 @@ function load(input, source) {
     .filter(Boolean)
     .join(" · ");
   const warnings = [];
-  if (!report.root) {
+  if (!report.root && source !== "Hashes only") {
     warnings.push("No system name found. Results may be partial.");
   }
   if (report.conflicts.length) {
@@ -245,12 +360,18 @@ function load(input, source) {
       "Conflicting matches omitted for " + report.conflicts.join(", ") + ".",
     );
   }
-  if (!report.items.length) {
+  if (!report.items.length && !report.facts.length) {
     warnings.push("No recognized settings. Try a full NixOS system closure.");
   }
   byId("notice").textContent = warnings.join(" ");
   const settings = byId("settings");
+  // The hostname trace shows how each digest character narrows the search.
   const hashes = report.items.filter((item) => item.kind === "hash");
+  hashes.sort(
+    (a, b) =>
+      Number(b.key === "networking.hostName") -
+      Number(a.key === "networking.hostName"),
+  );
   const names = report.items.filter((item) => item.kind !== "hash");
   const counts = [];
   if (hashes.length) {
@@ -275,7 +396,11 @@ function load(input, source) {
 
 byId("reset").onclick = () => {
   ++readId;
+  byId("strip").onclick = null;
   for (const id of [
+    "facts",
+    "versions",
+    "more",
     "settings",
     "code",
     "machine",

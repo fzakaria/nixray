@@ -154,9 +154,24 @@
             <h1 tabindex="-1" id="machine"></h1>
             <p id="stats"></p>
           </div>
-          <button class="outline" id="reset">Start over</button>
+          <div class="controls">
+            <button class="outline" id="strip">Strip path names</button>
+            <button class="outline" id="reset">Start over</button>
+          </div>
         </div>
         <p id="notice"></p>
+        <section class="panel identity" id="identity">
+          <h2>System fingerprint</h2>
+          <div id="facts"></div>
+          <details id="inventory">
+            <summary id="more"></summary>
+            <p>
+              These versions appear in the closure. A dependency can bring in a
+              second version of the same package.
+            </p>
+            <div id="versions"></div>
+          </details>
+        </section>
         <div class="workspace">
           <div class="panel review">
             <h2>What gave it away?</h2>
@@ -203,6 +218,13 @@
         <code>unit-tailscaled.service</code> suggests an enabled service. For a
         hash match, nixray compares the digest against outputs computed with
         nixpkgs <code id="revision"></code> for x86_64 and aarch64 Linux.
+      </p>
+      <h3>What if you hide the names?</h3>
+      <p>
+        Strip path names runs the decoder again on the 32-character digests
+        alone. The browser compares them with known nixpkgs sources, package
+        outputs and 18,278 lowercase hostnames per platform. A different build
+        can change every hash.
       </p>
       <h3>What stays unknown</h3>
       <p>

@@ -69,10 +69,50 @@ test("trace the locale to a writeText recipe", async () => {
   // A digest alone should explain the exact bytes, including both newlines.
   const page = await browser.open("/", 1260, 900);
   const proof = await page.evaluate(
-    `document.querySelector("#example").click();document.querySelector("#settings details[open]").innerText`,
+    `document.querySelector("#example").click();const locale=[...document.querySelectorAll("#settings details")].find(row=>row.textContent.includes("i18n.defaultLocale"));locale.open=true;locale.innerText`,
   );
   assert.match(proof, /pkgs.writeText "locale.conf"/);
   assert.ok(proof.includes("LANG=en_US.UTF-8\\n\\n"));
   assert.match(proof, /wdgz9w4yiqpgbsbz435rnjax13vbh10p/);
+  page.close();
+});
+
+test("reveal a hostname from a bare digest", async () => {
+  // Supplying a hash with no path name should still recover the three-letter host.
+  const page = await browser.open("/", 1280, 850);
+  const name = await page.evaluate(
+    `document.querySelector("#paste-tab").click();document.querySelector("textarea").value="9s2dxpgmiw5vsga05llanx8mxl77cl8d";document.querySelector("#analyze").click();document.querySelector("#machine").textContent`,
+  );
+  assert.equal(name, "yje");
+  page.close();
+});
+
+test("rerun the analysis without any path names", async () => {
+  // Hide the sample's explicit hostname and verify the digest still identifies the host.
+  const page = await browser.open("/", 390, 840);
+  const name = await page.evaluate(
+    `document.querySelector("#example").click();document.querySelector("#strip").click();document.querySelector("#machine").textContent`,
+  );
+  assert.equal(name, "yje");
+  assert.equal(
+    await page.evaluate(
+      'document.querySelector("#settings").textContent.includes("/nix/store/")',
+    ),
+    false,
+  );
+  assert.equal(
+    await page.evaluate("document.documentElement.scrollWidth<=innerWidth"),
+    true,
+  );
+  page.close();
+});
+
+test("start with the hostname search", async () => {
+  // The first proof should count remaining names and end at one.
+  const page = await browser.open("/", 1280, 850);
+  const last = await page.evaluate(
+    `document.querySelector("#example").click();document.querySelector("#settings details[open] .narrowing span:last-child strong")?.innerText`,
+  );
+  assert.equal(last, "1");
   page.close();
 });
