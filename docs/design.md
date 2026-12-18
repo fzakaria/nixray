@@ -21,7 +21,7 @@ Conflicting option values are omitted. Files are limited to 8 MiB and
 | Known nixpkgs source | A particular source tree occurs in the closure | It could be a second input. |
 | Package name | This version occurs in the closure | A different version may be running. |
 
-The page expands a short system revision to a full commit if exactly
+The report expands a short system revision to a full commit if exactly
 one known source present in the closure agrees with the prefix.
 A source by itself is labelled separately. The page never asks GitHub
 to resolve a visitor's prefix.
@@ -37,6 +37,59 @@ The site has no backend or analytics. The browser downloads the catalog
 alongside the rest of the page. Analysis uses no network requests.
 The page keeps both reports in memory until you start over. Treat a
 closure as private even when you remove the names.
+
+## Recovered files
+
+The site builds a [file index](../nix/files.nix) from evaluated text
+outputs. For example, the output of `nix-gc.timer` depends on the
+calendar, persistence and randomized delay. A different output contains
+the script that invokes `nix-collect-garbage`. Matching the script can
+also identify the retention interval.
+
+The [file viewer](../site/js/files.js) compares all 32 characters of
+each digest. When a name is present, the name must agree too. Each
+reference in the viewer is a literal store path in the matched text
+whose digest also occurs in the input. References count once per source
+file. The tar archive uses paths relative to its root and preserves the
+text bytes, including trailing newlines. It sets read-only permissions.
+
+A derivation output path normally identifies the inputs to a build.
+Matching a path does not establish the current contents of a remote
+file. To check the downloaded archive against your own store, extract
+it into a fresh directory and compare the bytes there.
+
+```bash
+work=$(mktemp -d)
+tar -xf nixray.tar -C "$work"
+(cd "$work" && find nix/store -type f -exec sh -c '
+  for path do
+    cmp "$path" "/$path" || exit 1
+  done
+' sh {} +)
+```
+
+## One flake
+
+The [flake renderer](../site/js/flake.js) emits matching recipes.
+Defaults and custom definitions can produce the same effective value.
+The renderer omits guesses from path names. It emits a nixpkgs input
+only when a single matching source agrees with a generated NixOS build
+ID. The reference Home Manager and unstable commits stay out of the
+flake because a matching output can span multiple revisions.
+
+The flake exports `nixosModules.default` and `homeModules.default` when
+each has matching settings. The NixOS module binds the home module if
+an activation unit and a Fish profile identify a single account and the
+importing system provides Home Manager. A machine with a confirmed
+source, matching hostname and target platform also gets a
+`nixosConfigurations` entry. The output is partial.
+
+[Fish completions](../nix/profiles.nix) distinguish system and home
+package inputs. NixOS appends `_fish-completions` to a system package or
+extra completion input. Home Manager uses `-fish-completions` for each
+home package. The report excludes the aggregate directories. Only
+exact Home Manager completion matches with known package attributes
+enter `home.packages`. Modules can add packages automatically.
 
 ## The offline index
 

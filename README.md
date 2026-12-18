@@ -32,7 +32,7 @@ We can evaluate the same recipe for every lowercase name up to three
 letters long and compare the results. The first four characters already
 pick out one name in the index.
 
-<p align="center"><a href="docs/img/example.png"><img src="docs/img/example.png" width="730" alt="nixray tracing a hostname back to its matching Nix expression" /></a></p>
+<p align="center"><a href="docs/img/example.png"><img src="docs/img/example.png" width="730" alt="A hash-only report with reconstructed files and a NixOS flake" /></a></p>
 
 ## Use
 
@@ -45,13 +45,22 @@ Expand a setting to see which path gave it away. **Strip path names**
 runs the analysis again using only the 32-character digests. The file
 stays in your browser.
 
-A system label can give away a nixpkgs revision. An activation unit can
-give away a username. The report keeps those observations separate from
-the inferred NixOS module. A package can arrive as a dependency, so the
-page leaves `environment.systemPackages` out.
+Open **Recovered files** to inspect the matching text, follow store
+references or download the files as a tar archive. Try a single timer
+digest to get the entire unit, down to the blank lines.
 
-Review the module before importing it. A service guess can be wrong.
-Keep your boot configuration, hardware settings and `system.stateVersion`.
+```
+ai36hynfiqjcj9bazcqrv78vhifmad52
+```
+
+The download is one `flake.nix`. It exports the matching NixOS and Home
+Manager settings as modules. The nixpkgs URL requires a matching source
+tree and a matching generated `/etc/os-release`. A Home Manager manual
+can match several revisions, so the flake leaves that input out.
+
+A closure can reveal effective settings supplied by defaults. It cannot
+tell you which lines someone wrote. Review the flake before use and
+supply your own account, boot, hardware and state version settings.
 
 ## Twelve characters
 
