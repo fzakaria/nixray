@@ -1,0 +1,102 @@
+# Only the output digests reach the browser. Evaluating the recipes needs
+# neither a Linux builder nor any of the resulting store objects.
+{ nixpkgs }:
+let
+  inherit (nixpkgs) lib;
+  platforms = [
+    "x86_64-linux"
+    "aarch64-linux"
+  ];
+  locales = [
+    "en_US"
+    "en_CA"
+    "en_GB"
+    "en_AU"
+    "en_NZ"
+    "en_IN"
+    "en_IE"
+    "en_DK"
+    "de_DE"
+    "de_AT"
+    "de_CH"
+    "fr_FR"
+    "fr_CA"
+    "it_IT"
+    "pt_BR"
+    "pt_PT"
+    "es_ES"
+    "es_MX"
+    "nl_NL"
+    "pl_PL"
+    "fi_FI"
+    "cs_CZ"
+    "da_DK"
+    "nb_NO"
+    "ru_RU"
+    "uk_UA"
+    "tr_TR"
+    "sv_SE"
+    "ja_JP"
+    "ko_KR"
+    "zh_CN"
+    "zh_TW"
+  ];
+  keymaps = [
+    "us"
+    "uk"
+    "de"
+    "de-latin1"
+    "fr"
+    "it"
+    "es"
+    "dvorak"
+    "colemak"
+    "sv-latin1"
+    "fr-latin1"
+  ];
+  units = {
+    "networking.networkmanager.enable" = "NetworkManager.service";
+    "services.avahi.enable" = "avahi-daemon.service";
+    "services.cron.enable" = "cron.service";
+    "services.fprintd.enable" = "fprintd.service";
+    "services.fwupd.enable" = "fwupd-refresh.service";
+    "services.nginx.enable" = "nginx.service";
+    "services.openssh.enable" = "sshd.socket";
+    "services.pcscd.enable" = "pcscd.service";
+    "services.printing.enable" = "cups.service";
+    "services.tailscale.enable" = "tailscaled.service";
+    "virtualisation.docker.enable" = "docker.service";
+  };
+
+  # Keep a digest as data. A string context would pull the output into the site.
+  entry = key: value: drv: {
+    inherit key value;
+    hash = builtins.unsafeDiscardStringContext (builtins.substring 0 32 (baseNameOf drv.outPath));
+  };
+
+  platform =
+    system:
+    let
+      os = nixpkgs.lib.nixosSystem {
+        inherit system;
+        modules = [
+          {
+            boot.isContainer = true;
+            system.stateVersion = "25.11";
+          }
+        ]
+        ++ map (key: lib.setAttrByPath (lib.splitString "." key) true) (builtins.attrNames units);
+      };
+      inherit (os.pkgs) writeText;
+      service = key: name: entry key true os.config.systemd.units.${name}.unit;
+      locale =
+        lang:
+        let
+          value = "${lang}.UTF-8";
+        in
+        entry "i18n.defaultLocale" value (writeText "locale.conf" "LANG=${value}\n\n");
+      keymap = name: entry "console.keyMap" name (writeText "vconsole.conf" "KEYMAP=${name}\n\n");
+    in
+    lib.mapAttrsToList service units ++ map locale locales ++ map keymap keymaps;
+in
+lib.concatMap platform platforms
