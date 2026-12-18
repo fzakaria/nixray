@@ -160,6 +160,18 @@
           </div>
         </div>
         <p id="notice"></p>
+        <section class="panel input">
+          <div class="controls">
+            <h2 id="input-label">Decoder input</h2>
+            <button id="copy-input">
+              <svg><use href="#copy" /></svg>Copy input
+            </button>
+          </div>
+          <pre
+            tabindex="0"
+            aria-labelledby="input-label"
+          ><code id="decoder-input"></code></pre>
+        </section>
         <section class="panel identity" id="identity">
           <h2>System fingerprint</h2>
           <div id="facts"></div>

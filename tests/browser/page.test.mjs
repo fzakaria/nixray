@@ -116,3 +116,26 @@ test("start with the hostname search", async () => {
   assert.equal(last, "1");
   page.close();
 });
+
+test("inspect the exact paths and bare hashes used by each pass", async () => {
+  // Compare every digest with the original line and check that reset clears the preview.
+  const page = await browser.open("/", 390, 840);
+  const preview = (action) =>
+    page.evaluate(
+      `document.querySelector("#${action}").click();document.querySelector("#decoder-input")?.textContent`,
+    );
+  const paths = await preview("example");
+  assert.match(paths, /^\/nix\/store\//);
+  const hashes = await preview("strip");
+  assert.deepEqual(
+    hashes.split("\n"),
+    paths.split("\n").map((path) => path.split("/").pop().split("-")[0]),
+  );
+  assert.equal(await preview("strip"), paths);
+  assert.equal(
+    await page.evaluate("document.documentElement.scrollWidth<=innerWidth"),
+    true,
+  );
+  assert.equal(await preview("reset"), "");
+  page.close();
+});

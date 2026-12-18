@@ -88,6 +88,7 @@ async function copy(node) {
   }
 }
 byId("copy-command").onclick = () => copy(byId("command"));
+byId("copy-input").onclick = () => copy(byId("decoder-input"));
 byId("copy-code").onclick = () => copy(byId("code"));
 
 byId("download").onclick = () => {
@@ -307,6 +308,7 @@ function showFingerprint(facts) {
 
 function decode(input) {
   const report = analyze(input, entries, hosts);
+  report.input = [...report.observations.keys()].join("\n");
   report.facts = fingerprint(report, sources, components);
   return report;
 }
@@ -321,7 +323,7 @@ function load(input, source) {
     return;
   }
 
-  // Analyze only bare digests for the comparison. Drop the input after both passes.
+  // Analyze only bare digests for the comparison. Keep the accepted lines for inspection.
   const paths = [...full.observations.values()];
   const named = paths.some((item) => item.name);
   const bare = named ? decode(paths.map((item) => item.hash).join("\n")) : full;
@@ -330,8 +332,9 @@ function load(input, source) {
   const strip = byId("strip");
   strip.hidden = !named;
   strip.textContent = "Strip path names";
+  let hide = false;
   strip.onclick = () => {
-    const hide = strip.textContent === "Strip path names";
+    hide = !hide;
     strip.textContent = hide ? "Restore names" : "Strip path names";
     showResult(hide ? bare : full, hide ? "Hashes only" : source);
   };
@@ -341,12 +344,19 @@ function load(input, source) {
 }
 
 function showResult(report, source) {
+  const input = byId("decoder-input");
+  input.textContent = report.input;
+  input.parentElement.scrollTo(0, 0);
+  const label =
+    source === "Hashes only" ? "32-character hashes" : "store paths";
+  byId("input-label").textContent = "Decoder input · " + label;
   showFingerprint(report.facts);
   byId("machine").textContent = report.host || "System closure";
   byId("stats").textContent = [
     source,
     report.release && "NixOS " + report.release,
-    report.paths.toLocaleString() + " paths",
+    report.paths.toLocaleString() +
+      (source === "Hashes only" ? " hashes" : " paths"),
     report.skipped && report.skipped + " lines skipped",
   ]
     .filter(Boolean)
@@ -398,6 +408,7 @@ byId("reset").onclick = () => {
   ++readId;
   byId("strip").onclick = null;
   for (const id of [
+    "decoder-input",
     "facts",
     "versions",
     "more",
