@@ -178,3 +178,48 @@ test("recover generated files from known reference digests", async () => {
   );
   page.close();
 });
+
+test("recognize the desktop and system defaults without path names", async () => {
+  // Match NixOS service and configuration file outputs against the pinned recipes.
+  const page = await browser.open("/", 1280, 850);
+  const input = [
+    "h4hdgb1am8xcsbkif3p4x223gmflvli0",
+    "5vi9gix5idx0vcz2jln04l9paqqji0jx",
+    "sb6d7lm4gmhq27xrlql21a0477k88f1d",
+    "54c60p3nq9xd48jw0hh91kaw95d4my91",
+    "hmnh1jab7gf6s6ya8wbpdnsvqmm0hw1v",
+    "87mhf9p06fzqwmdpyfv63138pihfnja9",
+  ].join("\n");
+  const code = await page.evaluate(
+    `document.querySelector("#paste-tab").click();document.querySelector("textarea").value=${JSON.stringify(input)};document.querySelector("#analyze").click();document.querySelector("#code").textContent`,
+  );
+  for (const line of [
+    'services.journald.storage = "persistent";',
+    "services.logind.settings.Login.KillUserProcesses = false;",
+    "0.nixos.pool.ntp.org",
+    "virtualisation.docker.enable = true;",
+    "services.desktopManager.gnome.enable = true;",
+    "services.pipewire.pulse.enable = true;",
+  ]) {
+    assert.ok(code.includes(line), line + " missing in " + code);
+  }
+  page.close();
+});
+
+test("distinguish Bluetooth options from the package alone", async () => {
+  // One digest constrains the daemon flags, the other constrains the main INI file.
+  const page = await browser.open("/", 1280, 850);
+  const input = [
+    "rqmwk0wl7w2d859a82vwidynip2lhqdc",
+    "gy206ably9p3wrwrgl7la159ijgn1mb3",
+  ].join("\n");
+  const code = await page.evaluate(
+    `document.querySelector("#paste-tab").click();document.querySelector("textarea").value=${JSON.stringify(input)};document.querySelector("#analyze").click();document.querySelector("#code").textContent`,
+  );
+  assert.match(code, /hardware.bluetooth.disabledPlugins = \[ "bap" \];/);
+  assert.match(
+    code,
+    /hardware.bluetooth.settings.General.Experimental = true;/,
+  );
+  page.close();
+});

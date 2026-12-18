@@ -139,6 +139,7 @@ let
         lib.mapAttrsToList service units
         ++ map locale locales
         ++ map keymap keymaps
+        ++ import ./desktop.nix { inherit os digest; }
         ++ import ./recipes.nix {
           inherit
             os
