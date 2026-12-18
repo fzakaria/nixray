@@ -1,5 +1,5 @@
 // Every emitted option and package attribute comes from a local allowlist.
-// The only free-form input in the module is a validated hostname.
+// The system label is a display hint. Settings require a full digest match.
 export const MAX_BYTES = 8 * 1024 * 1024;
 const MAX_LINES = 100000;
 const STORE =
@@ -9,86 +9,6 @@ const SYSTEM =
   /^nixos-system-([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)-(\d\d\.\d\d[\w.+-]*|test)$/i;
 const HOSTNAME = "networking.hostName";
 
-// Only match generated units. An openssh client alone says nothing about sshd.
-const services = new Map(
-  Object.entries({
-    "gnome-session-monitor": "services.desktopManager.gnome.enable",
-    firewall: "networking.firewall.enable",
-    "rtkit-daemon": "security.rtkit.enable",
-    wireplumber: "services.pipewire.wireplumber.enable",
-    polkit: "security.polkit.enable",
-    "systemd-timesyncd": "services.timesyncd.enable",
-    "cups-browsed": "services.printing.browsed.enable",
-    sshd: "services.openssh.enable",
-    "sshd-": "services.openssh.enable",
-    tailscaled: "services.tailscale.enable",
-    docker: "virtualisation.docker.enable",
-    NetworkManager: "networking.networkmanager.enable",
-    "avahi-daemon": "services.avahi.enable",
-    bluetooth: "hardware.bluetooth.enable",
-    cups: "services.printing.enable",
-    fprintd: "services.fprintd.enable",
-    "fwupd-refresh": "services.fwupd.enable",
-    pcscd: "services.pcscd.enable",
-    pipewire: "services.pipewire.enable",
-    "pipewire-pulse": "services.pipewire.pulse.enable",
-    rtkit: "security.rtkit.enable",
-    "accounts-daemon": "services.accounts-daemon.enable",
-    syncthing: "services.syncthing.enable",
-    tor: "services.tor.enable",
-    "flatpak-repo": "services.flatpak.enable",
-    libvirtd: "virtualisation.libvirtd.enable",
-    podman: "virtualisation.podman.enable",
-    fail2ban: "services.fail2ban.enable",
-    nginx: "services.nginx.enable",
-    caddy: "services.caddy.enable",
-    cron: "services.cron.enable",
-    postgresql: "services.postgresql.enable",
-    influxdb: "services.influxdb.enable",
-    prometheus: "services.prometheus.enable",
-    grafana: "services.grafana.enable",
-    jellyfin: "services.jellyfin.enable",
-    "guix-daemon": "services.guix.enable",
-    "yubikey-agent": "services.yubikey-agent.enable",
-    "prometheus-node-exporter": "services.prometheus.exporters.node.enable",
-    thermald: "services.thermald.enable",
-    "power-profiles-daemon": "services.power-profiles-daemon.enable",
-    geoclue: "services.geoclue2.enable",
-    upower: "services.upower.enable",
-    acpid: "services.acpid.enable",
-    earlyoom: "services.earlyoom.enable",
-    smartd: "services.smartd.enable",
-    udisks2: "services.udisks2.enable",
-    opensnitch: "services.opensnitch.enable",
-    firewalld: "services.firewalld.enable",
-  }),
-);
-
-// A service can be started manually. Only a timer implies a schedule.
-const artifacts = new Map(
-  Object.entries({
-    "unit-docker-prune.timer": "virtualisation.docker.autoPrune.enable",
-    "unit-nix-gc.timer": "nix.gc.automatic",
-    "unit-nix-optimise.timer": "nix.optimise.automatic",
-    "unit-fstrim.timer": "services.fstrim.enable",
-    "unit-logrotate.timer": "services.logrotate.enable",
-    "etc-zshenv": "programs.zsh.enable",
-    "nixos-env-preinit.fish": "programs.fish.enable",
-    "gdm-password.pam": "services.displayManager.gdm.enable",
-    "xserver.conf": "services.xserver.enable",
-    "graphics-driver.conf": "hardware.graphics.enable",
-    "etc-alsa-conf.d-49-pipewire-modules.conf": "services.pipewire.alsa.enable",
-  }),
-);
-const WRAPPER =
-  /^security-wrapper-(.+)-(x86_64|aarch64|i686|riscv64)-unknown-linux-/;
-const wrappers = new Map(
-  Object.entries({
-    sudo: "security.sudo.enable",
-    noisetorch: "programs.noisetorch.enable",
-    "gnome-keyring-daemon": "services.gnome.gnome-keyring.enable",
-  }),
-);
 const PLATFORM = "nixpkgs.hostPlatform";
 const SYSTEM_SUFFIX = "_fish-completions";
 const HOME_SUFFIX = "-fish-completions";
@@ -188,103 +108,57 @@ export function analyze(text, entries = [], hosts = {}) {
   const catalog = new Map(entries.map((entry) => [entry.hash, entry]));
   const profiles = profilesFor(paths, catalog);
   let build;
-  let nixPackage;
+  let kernel;
   let manual;
   const findings = new Map();
   const conflicts = new Set();
 
-  // Combine duplicate unit and hash evidence. Do not resolve conflicting values by order.
-  function record(key, value, kind, evidence, proof) {
+  // Conflicting full matches must not depend on the input order.
+  function record(key, value, evidence, proof) {
     const previous = findings.get(key);
     if (previous && JSON.stringify(previous.value) !== JSON.stringify(value)) {
       conflicts.add(key);
       return;
     }
-    if (!previous || kind === "hash") {
-      findings.set(key, {
-        key,
-        value,
-        kind,
-        evidence,
-        proof,
-      });
-    }
+    findings.set(key, { key, value, kind: "hash", evidence, proof });
   }
-  for (const [line, { hash, name }] of paths) {
-    if (host && name === root) {
-      record(HOSTNAME, host, "name", line);
-    }
+  for (const [line, { hash }] of paths) {
     if (hosts[hash]) {
-      record(HOSTNAME, hosts[hash], "hash", line);
+      record(HOSTNAME, hosts[hash], line);
     }
     const hit = catalog.get(hash);
     if (hit?.manual) {
       manual = line;
     }
-    if (hit?.nixPackage) {
-      nixPackage = hit.nixPackage;
-    }
     if (hit?.release) {
       build = { release: hit.release, evidence: line };
     }
     if (hit?.kernel) {
-      record(
-        "boot.kernelPackages",
-        "linuxPackages_latest",
-        "hash",
-        line,
-        "Linux " +
-          hit.kernel +
-          " matches pkgs.linuxPackages_latest.kernel at the reference revision. Another kernel may also be present.",
-      );
+      kernel = { value: hit.kernel, evidence: line };
     }
     if (hit?.key) {
-      record(hit.key, hit.value, "hash", line);
+      record(hit.key, hit.value, line);
     }
     for (const [key, value] of Object.entries(hit?.settings ?? {})) {
-      record(key, value, "hash", line, hit.proof);
+      record(key, value, line, hit.proof);
     }
     if (hit?.system && (hit.settings || hit.key || hit.release)) {
       record(
         PLATFORM,
         hit.system,
-        "hash",
         line,
         "The reference NixOS file was evaluated for " + hit.system + ".",
       );
     }
-    if (hit?.profile === "system" || name === SYSTEM_GROUP) {
-      const kind = hit?.profile === "system" ? "hash" : "file";
+    if (hit?.profile === "system") {
       const reason =
         "NixOS generates a Fish completion tree from system packages and extra completion inputs.";
-      record("programs.fish.enable", true, kind, line, reason);
-      record("programs.fish.generateCompletions", true, kind, line, reason);
+      record("programs.fish.enable", true, line, reason);
+      record("programs.fish.generateCompletions", true, line, reason);
     }
-    if (hit) {
-      continue;
-    }
-    const wrapper = WRAPPER.exec(name);
-    if (wrapper) {
-      record(
-        PLATFORM,
-        wrapper[2] + "-linux",
-        "file",
-        line,
-        "The NixOS wrapper name contains the compiler target.",
-      );
-      if (wrappers.has(wrapper[1])) {
-        record(wrappers.get(wrapper[1]), true, "file", line);
-      }
-    }
-    if (artifacts.has(name)) {
-      record(artifacts.get(name), true, "file", line);
-    }
-
-    const unit = /^unit-(.+)\.(service|socket)$/.exec(name)?.[1];
-    if (services.has(unit)) {
-      record(services.get(unit), true, "unit", line);
-      continue;
-    }
+  }
+  if (host && findings.has(HOSTNAME) && findings.get(HOSTNAME).value !== host) {
+    conflicts.add(HOSTNAME);
   }
   for (const key of conflicts) {
     findings.delete(key);
@@ -293,13 +167,13 @@ export function analyze(text, entries = [], hosts = {}) {
     a.key.localeCompare(b.key),
   );
   return {
-    host: findings.get(HOSTNAME)?.value,
+    host: findings.get(HOSTNAME)?.value ?? host,
     rootPath: [...roots][0],
     observations: paths,
     release: label || build?.release,
     build,
     profiles,
-    nixPackage,
+    kernel,
     manual,
     items,
     paths: paths.size,
@@ -316,53 +190,6 @@ export function assignment({ key, value }) {
     literal = "[ " + value.map((v) => JSON.stringify(v)).join(" ") + " ]";
   } else if (key === "console.font") {
     literal = '"${pkgs.terminus_font}/share/consolefonts/' + value + '"';
-  } else if (key === "boot.kernelPackages") {
-    literal = "pkgs." + value;
   }
   return key + " = " + literal + ";";
-}
-
-export function render(report) {
-  const lines = [
-    "# Inferred by nixray. Review before importing, especially network services.",
-  ];
-  if (report.release) {
-    lines.push("# NixOS " + report.release);
-  }
-  const pin = report.facts?.find(
-    (f) => f.label === "nixpkgs revision" && /^[0-9a-f]{40}$/.test(f.value),
-  );
-  if (pin) {
-    lines.push(
-      '# inputs.nixpkgs.url = "github:NixOS/nixpkgs/' + pin.value + '";',
-    );
-  }
-
-  // Modules and defaults also contribute packages. Preserve exact matches as hints.
-  for (const [profile, label] of [
-    ["system", "environment.systemPackages"],
-    ["home", "home.packages"],
-  ]) {
-    const attrs = report.profiles[profile]
-      .map((pkg) => pkg.attr)
-      .filter(Boolean);
-    if (attrs.length) {
-      lines.push("# Fish completion inputs, including module defaults");
-      lines.push(
-        "# " +
-          label +
-          " = with pkgs; [ " +
-          [...new Set(attrs)].sort().join(" ") +
-          " ];",
-      );
-    }
-  }
-  const needsPkgs = report.items.some((item) =>
-    ["console.font", "boot.kernelPackages"].includes(item.key),
-  );
-  lines.push(needsPkgs ? "{ pkgs, ... }:" : "{ ... }:", "{");
-  for (const item of report.items) {
-    lines.push("  " + assignment(item));
-  }
-  return [...lines, "}", ""].join("\n");
 }

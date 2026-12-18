@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analyze, render } from "../site/js/infer.js";
+import { renderFlake as render } from "../site/js/flake.js";
+import { analyze } from "../site/js/infer.js";
 import { fingerprint } from "../site/js/facts.js";
 
 const source = "7a1qazqnjxksfsambziwvyjpycngmyw6";

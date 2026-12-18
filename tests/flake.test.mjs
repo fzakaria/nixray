@@ -6,11 +6,6 @@ import { renderFlake } from "../site/js/flake.js";
 
 const hash = "a".repeat(32);
 const revision = "f68407657ad294471eb4b2e65d193df26edf729f";
-const references = {
-  revision,
-  homeRevision: "b".repeat(40),
-  unstableRevision: "c".repeat(40),
-};
 const path = (name) => "/nix/store/" + hash + "-" + name;
 function decode(names) {
   const report = analyze(names.map(path).join("\n"));
@@ -26,7 +21,7 @@ test("omit all unconfirmed inputs and name-only settings", () => {
     "hm_gitconfig",
     "unit-sshd.socket",
   ]);
-  const flake = renderFlake(report, references);
+  const flake = renderFlake(report);
   assert.doesNotMatch(
     flake,
     /inputs\.|alice|orbit|programs.git|openssh|pkgs.nixVersions|YOUR_USER|recovered/,
@@ -45,7 +40,7 @@ test("wire a corroborated account without pinning Home Manager", () => {
     [{ hash: "b".repeat(32), manual: true }],
   );
   report.facts = fingerprint(report, {});
-  const flake = renderFlake(report, references);
+  const flake = renderFlake(report);
   assert.match(
     flake,
     /home-manager.users\."alice" = self.homeModules.default;/,
@@ -58,7 +53,7 @@ test("preserve anonymous Home Manager matches without inventing accounts", () =>
   const report = analyze(hash, [
     { hash, profile: "home", name: "ripgrep-15", attr: "ripgrep" },
   ]);
-  const flake = renderFlake(report, references);
+  const flake = renderFlake(report);
   assert.match(flake, /home.packages = with pkgs; \[ ripgrep \];/);
   assert.match(flake, /programs.fish.generateCompletions = true;/);
   assert.match(flake, /homeModules.default/);
@@ -71,7 +66,7 @@ test("do not assign one user's files to another", () => {
     const report = decode(
       accounts.map((name) => "unit-home-manager-" + name + ".service"),
     );
-    const flake = renderFlake(report, references);
+    const flake = renderFlake(report);
     assert.doesNotMatch(flake, /^\s*home-manager.users|bad\+name/m);
   }
 });
@@ -89,7 +84,19 @@ test("omit candidate revisions even for a matching manual and script", () => {
   const manual = analyze(hash, [
     { hash, manual: true, nixPackage: "unstable" },
   ]);
-  const flake = renderFlake(manual, references);
+  const flake = renderFlake(manual);
   assert.match(flake, /manual.manpages.enable = true;/);
   assert.doesNotMatch(flake, /inputs\.|unstable|github:|YOUR_USER|recovered/);
+});
+
+test("keep name guesses out of the decoded settings too", () => {
+  // Remove speculative settings at the source so another consumer cannot emit them.
+  const report = decode([
+    "unit-home-manager-alice.service",
+    "hm_gitconfig",
+    "unit-sshd.socket",
+    "unit-docker.service",
+    "etc-zshenv",
+  ]);
+  assert.deepEqual(report.items, []);
 });

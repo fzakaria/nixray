@@ -1,6 +1,6 @@
 import { analyze, assignment, MAX_BYTES } from "./infer.js";
 import { archive, recoverFiles } from "./files.js";
-import { homeFor, matched, renderFlake } from "./flake.js";
+import { homeFor, renderFlake } from "./flake.js";
 import {
   components,
   entries,
@@ -18,12 +18,6 @@ const command = "nix-store -qR /run/current-system";
 const fileCommand = command + " > closure.txt";
 const feedbackTime = 2300;
 const revokeDelay = 1000;
-const kinds = {
-  name: "System",
-  hash: "Hash",
-  unit: "Unit",
-  file: "File",
-};
 // Every example path comes from an evaluated recipe. The example is a
 // small selection of public outputs, not a visitor's system closure.
 const samplePath = (predicate) => {
@@ -126,8 +120,7 @@ function showFlake(report) {
     span.textContent = token;
     code.append(span);
   }
-  const count =
-    matched(report.items).length + matched(report.home.items).length;
+  const count = report.items.length + report.home.items.length;
   byId("total").textContent = count + (count === 1 ? " setting" : " settings");
   byId("download").disabled = byId("copy-code").disabled = !count;
 }
@@ -175,22 +168,12 @@ function narrowing(digest) {
 
 function explain(item) {
   // Highlight the exact part of the input used by the decoder.
-  const { key, value, kind, evidence } = item;
+  const { key, value, evidence } = item;
   const steps = document.createElement("ol");
   steps.className = "trace";
   const path = snippet("");
-  const fragment =
-    kind === "hash"
-      ? evidence.replace("/nix/store/", "").split("-")[0]
-      : kind === "name"
-        ? value
-        : kind === "file"
-          ? evidence.slice(evidence.indexOf("-") + 1)
-          : evidence.split("-unit-")[1];
-  const offset =
-    kind === "name"
-      ? evidence.indexOf("nixos-system-") + "nixos-system-".length
-      : evidence.lastIndexOf(fragment);
+  const fragment = evidence.replace("/nix/store/", "").split("-")[0];
+  const offset = evidence.indexOf(fragment);
   const mark = document.createElement("mark");
   mark.textContent = fragment;
   path.append(
@@ -203,34 +186,7 @@ function explain(item) {
   );
 
   // Only a matching recipe supports a claim about the digest.
-  if (kind === "name") {
-    steps.append(
-      traceStep(
-        "System name",
-        null,
-        "NixOS usually puts the hostname between nixos-system- and the release. A custom system name can change that.",
-      ),
-    );
-  } else if (kind === "file") {
-    steps.append(
-      traceStep(
-        "Generated file",
-        null,
-        item.proof ??
-          "NixOS normally generates this file when " +
-            key +
-            " is enabled. A custom module could produce the same name.",
-      ),
-    );
-  } else if (kind === "unit") {
-    steps.append(
-      traceStep(
-        "Unit name",
-        null,
-        `Enabling this option normally generates ${fragment}. A custom unit can have the same name, so this is a guess.`,
-      ),
-    );
-  } else if (key === "networking.hostName") {
+  if (key === "networking.hostName") {
     steps.append(
       traceStep(
         "Hostnames still possible",
@@ -287,7 +243,7 @@ function row(item) {
   const summary = document.createElement("summary");
   const label = document.createElement("span");
   label.className = "kind";
-  label.textContent = kinds[item.kind];
+  label.textContent = "Hash";
   summary.append(label, document.createTextNode(item.key));
   details.append(summary, explain(item));
   return details;
@@ -298,7 +254,7 @@ const priorities = [
   "nixpkgs source",
   "Linux kernel",
   "Home Manager user",
-  "Home Manager candidate",
+  "Home Manager manual",
   "NixOS build",
   "Wrapper target",
   "Package platform",
@@ -438,12 +394,12 @@ function decode(input) {
   report.home = homeFor(report);
   if (report.manual) {
     report.facts.push({
-      label: "Home Manager candidate",
-      value: homeRevision,
+      label: "Home Manager manual",
+      value: "Matches " + homeRevision,
       evidence: report.manual,
       kind: "hash",
       reason:
-        "This commit produced the same home-configuration.nix manual digest with the reference nixpkgs. Commits that leave the manual unchanged can also match.",
+        "The reference commit produced the same manual digest. Multiple commits can share that manual, so the flake omits the Home Manager URL.",
     });
   }
   report.files = recoverFiles(report, fileIndex, hosts);
@@ -520,13 +476,13 @@ function showResult(report, source) {
   byId("notice").textContent = warnings.join(" ");
   const settings = byId("settings");
   // The hostname trace shows how each digest character narrows the search.
-  const hashes = matched(report.items);
+  const hashes = [...report.items];
   hashes.sort(
     (a, b) =>
       Number(b.key === "networking.hostName") -
       Number(a.key === "networking.hostName"),
   );
-  const homeMatches = matched(report.home.items);
+  const homeMatches = report.home.items;
   const count = hashes.length + homeMatches.length;
   byId("breakdown").textContent = count
     ? count +
@@ -541,7 +497,7 @@ function showResult(report, source) {
   byId("home-evidence").hidden = !homeMatches.length;
   byId("home-label").textContent = report.home.user
     ? "Home Manager · " + report.home.user
-    : "Home Manager · unknown account";
+    : "Home Manager";
   byId("home-note").textContent = report.home.user
     ? "The activation unit and Fish profile agree on the account. The flake binds the profile when you import Home Manager."
     : "The flake exports a home module without assigning it to an account.";

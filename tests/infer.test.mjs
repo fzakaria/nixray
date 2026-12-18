@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { analyze, render, MAX_BYTES } from "../site/js/infer.js";
+import { renderFlake as render } from "../site/js/flake.js";
+import { analyze, MAX_BYTES } from "../site/js/infer.js";
 
 const digest = "a".repeat(32);
 const path = (name) => `/nix/store/${digest}-${name}`;
@@ -10,15 +11,15 @@ const git = path("git-2.49.0");
 const fixture = [root, ssh, git, path("unit-sshd.service")].join("\n");
 
 test("read a closure", () => {
-  // Preserve hyphenated names, ignore duplicate lines and group related units.
+  // Keep name-only clues out of the flake and deduplicate the input.
   const report = analyze([fixture, ssh, "junk"].join("\r\n"));
   assert.equal(report.host, "orbit-lab");
   assert.equal(report.release, "26.05.20261116.f684076");
   assert.equal(report.paths, 4);
   assert.equal(report.skipped, 1);
   const module = render(report);
-  assert.match(module, /networking.hostName = "orbit-lab";/);
-  assert.equal(module.match(/services.openssh.enable/g).length, 1);
+  assert.deepEqual(report.items, []);
+  assert.doesNotMatch(module, /networking.hostName|services.openssh/);
   assert.doesNotMatch(module, /pkgs.git|stateVersion/);
 });
 
@@ -83,12 +84,12 @@ test("abstain on conflicting fingerprints", () => {
   assert.doesNotMatch(render(report), /defaultLocale/);
 });
 
-test("distinguish manual services from scheduled jobs", () => {
+test("require matched recipes to claim scheduled jobs", () => {
   // NixOS generates these three services even when the timers are disabled.
   const jobs = ["docker-prune", "nix-gc", "nix-optimise"];
   for (const job of jobs) {
     assert.equal(analyze(path("unit-" + job + ".service")).items.length, 0);
-    assert.equal(analyze(path("unit-" + job + ".timer")).items.length, 1);
+    assert.equal(analyze(path("unit-" + job + ".timer")).items.length, 0);
   }
 });
 
@@ -126,7 +127,7 @@ test("separate system and home completion inputs", () => {
     report.profiles.home.map((x) => x.name),
     ["git-2.56.0"],
   );
-  assert.match(render(report), /programs.fish.generateCompletions = true;/);
+  assert.doesNotMatch(render(report), /programs.fish.generateCompletions/);
   assert.doesNotMatch(render(report), /curl|alice/);
   assert.deepEqual(analyze(path("random-fish-completions")).profiles.home, []);
 });
@@ -138,6 +139,6 @@ test("report package matches without trusting input as Nix syntax", () => {
   ];
   const report = analyze(path("malicious-name"), entries);
   assert.equal(report.profiles.home[0].kind, "hash");
-  assert.match(render(report), /# home.packages = with pkgs; \[ ripgrep \];/);
+  assert.match(render(report), /home.packages = with pkgs; \[ ripgrep \];/);
   assert.doesNotMatch(render(report), /malicious/);
 });

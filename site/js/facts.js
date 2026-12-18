@@ -70,6 +70,15 @@ export function fingerprint(report, sources, components = []) {
   const short = report.release?.match(SHA)?.[1];
   const date = report.release?.match(BUILD);
   const root = report.rootPath ?? report.build?.evidence;
+  if (report.kernel) {
+    add(
+      "Linux kernel",
+      report.kernel.value,
+      report.kernel.evidence,
+      "The exact kernel output occurs in the input. The booted kernel is unknown.",
+      "hash",
+    );
+  }
   if (report.build) {
     add(
       "NixOS build",
